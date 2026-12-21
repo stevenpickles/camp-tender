@@ -1,0 +1,47 @@
+# Write allowlist for camp-tender. Default deny: an empty list means nothing can be
+# switched. Copy this file to the path named by CAMP_TENDER_ALLOWLIST_PATH.
+#
+# Only Class B lights on a latching relay or dimmer may be listed. Slides, awnings, jacks,
+# leveling and the generator are read-only forever, and any other class is refused at
+# startup. One bad entry stops startup; the rest of the list is not used without it.
+#
+# Listing a light here does not make it switchable yet. Transmit on a real CAN interface is
+# refused in this release (see drivers/ids_can.py, TRANSMIT_BLOCKER).
+#
+# Filling in an entry. TODO(M3), needs the coach and a listen-only CAN interface:
+#   1. Stop the gateway and record the bus with nothing changing:
+#        camp-tenderctl capture idle.log --duration 60
+#   2. Record again while switching ONE light on and off at the wall panel:
+#        camp-tenderctl capture light.log --duration 60
+#   3. Run: camp-tenderctl frame-diff idle.log light.log
+#      A changed 11-bit ID 3xx (DEVICE_STATUS) means the node at address xx is that light.
+#      If several nodes changed, stop and repeat with only one light.
+#   4. Find ID 2xx (DEVICE_ID) for the same xx in light.log. Its 8 data bytes are:
+#        bytes 0-1 product_id (big-endian)     byte 3 device_type_raw
+#        bytes 4-5 function_name (big-endian)  byte 6 high digit device_instance,
+#                                                     low digit function_instance
+#      This layout comes from another coach. VERIFY_FROM_M3_CAPTURE.
+#   5. Check that no other node announces the same identity. If one does, the light cannot
+#      be listed: the gateway would refuse it as ambiguous.
+#   6. Power the coach off and on and repeat steps 1 to 4. The address may change. The
+#      identity must not.
+#   7. Do NOT record the address here. It is never used to pick a target.
+#   8. Have a second person check the entry against the captures, then set enabled: true.
+
+version: 1
+entries: []
+
+# Example. Replace "entries: []" with this. Every value is a placeholder that fails to load.
+#
+# entries:
+#   - logical_device_id: ""                       # TODO(M3) a name you choose
+#     safety_class: "TODO_M3"                     # B is the only class accepted
+#     identity:
+#       product_id: "TODO_M3"
+#       device_type_raw: "TODO_M3"
+#       device_class: "TODO_M3"                   # latching_relay or dimmable_light
+#       function_name: "TODO_M3"
+#       device_instance: "TODO_M3"
+#       function_instance: "TODO_M3"
+#     actions: ["TODO_M3"]                        # turn_on, turn_off, set_brightness
+#     enabled: "TODO_M3"                          # true only after step 8
