@@ -1,0 +1,10 @@
+# Allow only what gateway/Dockerfile copies, so no secret, capture or coach
+# config can end up in an image layer.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!gateway/src
+**/__pycache__
+**/*.py[cod]
