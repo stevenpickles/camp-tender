@@ -17,9 +17,11 @@ WebSocket and MQTT formats may change in a minor release; the changelog says so.
    git push origin vX.Y.Z
    ```
 
-   The tag starts `.github/workflows/release.yml`. It refuses a tag that is not
-   on `main` or does not match `pyproject.toml`, runs the gate, builds, and
-   publishes a GitHub release with the changelog entry as its notes.
+   Wait for CI on `main` to finish before pushing the tag. The tag starts
+   `.github/workflows/release.yml`. It refuses a tag that is not a first-parent
+   commit of `main`, does not match `pyproject.toml`, or has no green CI `gate`.
+   Then it runs `make check`, builds, and publishes a GitHub release with the
+   changelog entry as its notes.
 5. Branch `release/vX.Y.Z-into-dev` from `main`, bump `version` to the next
    minor, run `uv lock`, and open a PR into `dev`. Do this straight away, so
    that development builds never carry a version that has already shipped.
@@ -28,3 +30,15 @@ A hotfix is the same process with `release/vX.Y.Z` branched from `main`.
 
 A release says that the software passed its checks. It does not say the coach
 hardware is validated: that is what the M1 to M6 gates record.
+
+## GitHub rules this depends on
+
+A tag runs the workflow file from the commit it points at, so the checks above
+cannot stop someone who can push a tag at a commit with an edited workflow. The
+repository's rules have to:
+
+- **Branches `main` and `dev`:** require a pull request and the `gate` status
+  check; block force pushes and deletion; no bypass.
+- **Tags `v*`:** restrict updates and deletions, and block force pushes, so a
+  published version never moves. Restrict creation to the owner if anyone else
+  is ever given write access.

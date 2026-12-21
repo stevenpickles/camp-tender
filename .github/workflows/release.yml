@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write # create the release and upload its assets
+      checks: read # confirm the CI gate passed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,11 +31,25 @@ jobs:
 
       - name: Check the tag against main and pyproject.toml
         run: |
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
-            echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          # First parents only: a commit that merely came in through a merged
+          # branch was never what main looked like.
+          git rev-list --first-parent origin/main > "$RUNNER_TEMP/main-commits"
+          grep -qx "$GITHUB_SHA" "$RUNNER_TEMP/main-commits" || {
+            echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1; }
           version="$(uv version --short --frozen)"
           [ "v$version" = "$GITHUB_REF_NAME" ] || {
             echo "::error::tag $GITHUB_REF_NAME but pyproject.toml says $version"; exit 1; }
+
+      # CI covers what this job does not repeat: vcan, the real broker, arm64 and
+      # the dependency audit. Not finished yet? Wait, then re-run this job.
+      - name: Require a green CI gate on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gates="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=gate" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion // "pending"] | unique | join(",")')"
+          [ "$gates" = success ] || {
+            echo "::error::CI gate on $GITHUB_SHA is '${gates:-missing}', not success"; exit 1; }
 
       - run: uv sync
       - run: make check

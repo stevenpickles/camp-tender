@@ -68,8 +68,13 @@ jobs:
       - run: uv run pytest -m vcan
 
   compose:
-    name: compose and image
-    runs-on: ubuntu-latest
+    name: compose and image (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Pi is arm64, so build and test the image there too.
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,6 +83,15 @@ jobs:
         run: docker build -f gateway/Dockerfile -t camp-tender:ci .
       - name: Lint the shell scripts
         run: shellcheck scripts/*.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync
+      - name: Test the shipped broker configuration on a real broker
+        shell: bash # adds pipefail, so tee cannot hide a failure
+        run: |
+          docker pull "$(sed -n 's/^ *image: *\(eclipse-mosquitto:[^ ]*\).*/\1/p' docker-compose.yml)"
+          uv run pytest -m docker | tee docker-tests.txt
+          # A skipped test here would look like a pass.
+          ! grep -qE '[0-9]+ skipped' docker-tests.txt
 
   dependencies:
     name: dependency audit
