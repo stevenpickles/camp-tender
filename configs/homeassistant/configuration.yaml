@@ -1,0 +1,146 @@
+# Home Assistant configuration, mounted read-only by docker-compose.yml.
+# After editing: docker compose restart homeassistant
+#
+# UNVERIFIED_UNTIL_M2: every `todo_m2_...` entity ID and every watchdog glob
+# below is a placeholder. Home Assistant builds entity IDs from the device name,
+# which is only known once the Watchdog is paired. TODO(M2): list the real IDs
+# with `sudo python3 scripts/ha_entity_audit.py --list`, then replace them here
+# and in dashboards/camp-tender.yaml.
+
+# `default_config` is not used: it also loads the cloud integration, which adds
+# remote access. Home Assistant loads its voice assistant either way, so voice
+# exposure is turned off by hand (docs/M0_safety_checklist.md).
+bluetooth:
+config:
+energy:
+frontend:
+history:
+homeassistant_alerts:
+logbook:
+mobile_app:
+my:
+sun:
+system_health:
+zeroconf:
+
+homeassistant:
+  name: camp-tender
+  unit_system: us_customary
+
+# Database size (ADR: live at 1 Hz, stored at 1/minute)
+#
+# The Watchdog integration updates every sensor about once a second, which its
+# README puts at roughly 125 MB of database a day. Two separate paths fix that:
+#
+#   live     Raw Watchdog entities are excluded from the recorder. Exclusion does
+#            not touch the state machine, so dashboards still update at 1 Hz.
+#   history  The `template` sensors below copy the values worth keeping once a
+#            minute. Those are recorded, and so also get long-term statistics
+#            (an excluded entity gets neither history nor statistics).
+#
+# The integration's own "Interval" reporting mode is not used: it would slow the
+# live values as well, and make stale data harder to notice.
+#
+# A glob that matches nothing is not an error, it just lets the database grow.
+# TODO(M2): check that the raw entities show no history, and that
+# data/homeassistant/home-assistant_v2.db grows by a few MB a day at most.
+recorder:
+  purge_keep_days: 14
+  # Fewer, larger writes for the SD card. A power cut loses up to this many
+  # seconds of history.
+  commit_interval: 30
+  exclude:
+    entity_globs:
+      - sensor.*watchdog*
+      - binary_sensor.*watchdog*
+      - sensor.todo_m2_watchdog_*
+    entities:
+      - sun.sun
+
+template:
+  # Once a minute, for history. A source that is unavailable, or has not reported
+  # for 10 s, is recorded as unavailable: never as 0 and never as its last value.
+  # These are readings at that moment, not averages, so
+  # a short surge between samples is not in the history.
+  - triggers:
+      - trigger: time_pattern
+        minutes: "*"
+    sensor:
+      - name: Shore line 1 voltage (1 min)
+        unique_id: camp_tender_shore_l1_voltage_1m
+        state: "{{ states('sensor.todo_m2_watchdog_voltage_line_1') }}"
+        availability: >
+          {{ has_value('sensor.todo_m2_watchdog_voltage_line_1')
+             and (now() - states.sensor.todo_m2_watchdog_voltage_line_1.last_reported).total_seconds() <= 10 }}
+        device_class: voltage
+        state_class: measurement
+        unit_of_measurement: V
+      - name: Shore line 2 voltage (1 min)
+        unique_id: camp_tender_shore_l2_voltage_1m
+        state: "{{ states('sensor.todo_m2_watchdog_voltage_line_2') }}"
+        availability: >
+          {{ has_value('sensor.todo_m2_watchdog_voltage_line_2')
+             and (now() - states.sensor.todo_m2_watchdog_voltage_line_2.last_reported).total_seconds() <= 10 }}
+        device_class: voltage
+        state_class: measurement
+        unit_of_measurement: V
+      - name: Shore line 1 power (1 min)
+        unique_id: camp_tender_shore_l1_power_1m
+        state: "{{ states('sensor.todo_m2_watchdog_power_line_1') }}"
+        availability: >
+          {{ has_value('sensor.todo_m2_watchdog_power_line_1')
+             and (now() - states.sensor.todo_m2_watchdog_power_line_1.last_reported).total_seconds() <= 10 }}
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+      - name: Shore line 2 power (1 min)
+        unique_id: camp_tender_shore_l2_power_1m
+        state: "{{ states('sensor.todo_m2_watchdog_power_line_2') }}"
+        availability: >
+          {{ has_value('sensor.todo_m2_watchdog_power_line_2')
+             and (now() - states.sensor.todo_m2_watchdog_power_line_2.last_reported).total_seconds() <= 10 }}
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+      - name: Shore energy (1 min)
+        unique_id: camp_tender_shore_energy_1m
+        state: "{{ states('sensor.todo_m2_watchdog_energy') }}"
+        availability: >
+          {{ has_value('sensor.todo_m2_watchdog_energy')
+             and (now() - states.sensor.todo_m2_watchdog_energy.last_reported).total_seconds() <= 10 }}
+        device_class: energy
+        state_class: total_increasing
+        unit_of_measurement: kWh
+
+  # Is live data still arriving? `last_reported` moves on every report, even when
+  # the value is the same. A missing entity counts as stale, so an unfilled
+  # placeholder shows a warning instead of a healthy-looking dashboard.
+  # The 10 s limit is where the gateway also calls 1 Hz data unavailable.
+  - triggers:
+      - trigger: time_pattern
+        seconds: "/5"
+      - trigger: homeassistant
+        event: start
+    binary_sensor:
+      - name: Shore power data stale
+        unique_id: camp_tender_shore_power_data_stale
+        device_class: problem
+        state: >
+          {% set s = states.sensor.todo_m2_watchdog_voltage_line_1 %}
+          {{ s is none or s.state in ['unknown', 'unavailable']
+             or (now() - s.last_reported).total_seconds() > 10 }}
+      - name: Coach data stale
+        unique_id: camp_tender_coach_data_stale
+        device_class: problem
+        # The integration's own "Data Healthy" sensor. OneControl values change
+        # rarely, so their age says nothing about the link.
+        state: "{{ not is_state('binary_sensor.todo_m2_onecontrol_data_healthy', 'on') }}"
+
+lovelace:
+  dashboards:
+    camp-tender:
+      mode: yaml
+      filename: dashboards/camp-tender.yaml
+      title: Camp Tender
+      icon: mdi:caravan
+      show_in_sidebar: true

@@ -1,0 +1,320 @@
+# Architecture and decisions
+
+How to read the evidence labels:
+
+- **Verified**: checked in this repo or read directly from the source named.
+- **Upstream**: stated by a third-party document, not checked on this coach.
+- **Assumed**: needs a gate (M1 to M5) before anything relies on it.
+
+## What M0 can do
+
+**The gateway cannot transmit on the coach bus in M0.** Four things are each enough to stop it:
+
+1. `can0` is configured listen-only, and the driver refuses to execute in that mode. The driver also refuses
+   transmit mode on any real CAN interface, and the configuration rejects `CAMP_TENDER_CAN_LISTEN_ONLY=false`.
+2. The allowlist is empty, so the gatekeeper denies every target.
+3. The default encoder raises `ProtocolUnverifiedError`. No frame format is implemented.
+4. There is no seed/key session code. IDS-CAN devices ignore commands without a
+   session (upstream), and designing one is an M5 item.
+
+**Those four protect only against the gateway itself.** Against any other program on the Pi, the CAN controller's
+listen-only mode is the only thing that stops a send. A compromised Home Assistant could probably turn that mode off
+(not tried). Until M5 closes this, treat every Home Assistant integration as trusted code, which is why M0 pins them.
+
+The gateway holds state in memory and serves it from there. Clients never trigger
+BLE or CAN discovery. The factory boards, relays and OCTP wall panel stay wired and
+work without the gateway.
+
+```mermaid
+flowchart LR
+  CAN[Coach IDS-CAN] -->|listen-only| D[ids_can driver] --> S[State store]
+  GX[Victron GX] -->|read-only MQTT| S
+  S --> WS[REST + WebSocket] --> C[HA, phone, wall display]
+  S --> MQ[MQTT, telemetry only] --> C
+  BLE[OneControl + Watchdog BLE] --> HA[Home Assistant integrations]
+```
+
+BLE data stays inside Home Assistant in Phase 1. This package has no BLE driver.
+
+## ADR-1: Direct IDS-CAN tap
+
+**Decision.** Tap the coach bus with an isolated CAN interface at 250 kbit/s through
+Linux SocketCAN.
+
+- The bus is Lippert's proprietary IDS-CAN. It is **not RV-C**, CANopen or J1939, so
+  RV-C tools and decoders do not apply. (Upstream, from a Grand Design coach.)
+- Status arrives as 11-bit broadcasts. Directed messages use 29-bit IDs. (Upstream.)
+- Every frame fact is marked `VERIFY_FROM_M3_CAPTURE` until seen on this G3250.
+- The Wi-Fi bridge on TCP port 6969 is deferred. At M2, look for an SSID named
+  `MyRV_<serial>` and write down whether it exists. Do not join it.
+
+## ADR-2: The host owns the hardware
+
+**Decision.** Raspberry Pi OS Lite 64-bit on the Pi 4B owns SPI overlays, udev names,
+CAN bring-up (systemd, listen-only) and BlueZ. Applications run in Docker Compose
+without `--privileged`. The gateway is Python asyncio.
+
+- The gateway container has no `NET_ADMIN` and no D-Bus socket. It cannot change the CAN mode, so a bug or
+  a compromise in it cannot turn listen-only off.
+- The Home Assistant container is a different case. It runs as root with the host's D-Bus socket, which Bluetooth
+  needs. See blocker 3 under ADR-4.
+- The cost: it cannot reset the link either. See the limitation under ADR-4.
+- The Pi has no RTC. Safety timing uses the monotonic clock only.
+- Leave the blue USB 3.0 ports empty (2.4 GHz noise). Use Ethernet or 5 GHz Wi-Fi.
+
+**Phase 2 hardware is decided at M6, each part on its own evidence:**
+
+| Part | Candidate | Note |
+| --- | --- | --- |
+| CAN front end | STM32G474 or H723 with ISO1042 | The ISO1042 has no silent pin, so a hardware TX inhibit needs external gating of TXD |
+| Host | CM4 with eMMC | Removes the SD card |
+| Display | 7 to 10 inch, no battery | Avoids a lithium battery in a coach that freezes and bakes |
+
+## ADR-3: BLE stopgap before the trip
+
+**Decision.** Use two community integrations in Home Assistant for telemetry, with
+**every BLE equipment write disabled**:
+
+- `phurth/ha-onecontrol`, v1.0.60 or later
+- `john-k-mcdowell/My-Hughes-Power-Watchdog`
+
+Exact pins and the entity-by-entity lockdown are in
+[M0_safety_checklist.md](M0_safety_checklist.md).
+
+Disabling entities stops people, automations and voice from sending commands. It does
+**not** make the integrations silent (verified by reading v1.0.62 and v0.14.0):
+
+- On IDS-CAN type gateways, `ha-onecontrol` claims an address on the coach bus, announces
+  itself as a OneControl phone app, and requests device IDs about every 3 s.
+- The Watchdog integration writes the device clock on every BLE connection.
+- `ha-onecontrol` queues relay and cover commands while disconnected and sends any under
+  30 s old after it reconnects. This is the replay ADR-4 forbids, and a second reason the
+  write entities must stay disabled.
+
+## ADR-4: Command safety
+
+### Classes
+
+| Class | What | Rule |
+| --- | --- | --- |
+| A | Telemetry | Read-only |
+| B | Interior and exterior lighting | The only class that can ever be allowlisted today |
+| C | Water pump, water heater, furnace, tank heaters, HVAC and similar | Denied until its interlocks exist and are validated |
+| D | Slides, jacks, leveling, awnings, generator start/stop | Read-only forever |
+
+A relay ON and a motor FORWARD are the **same frame shape** on IDS-CAN (upstream). Only
+the identity of the target tells them apart. That is why identity checks matter more here
+than frame checks.
+
+**Winter trip rule: control the furnace and tank heaters only from the factory panel.**
+
+### The five safeguards
+
+1. **Allowlist in the gatekeeper.** Default deny. Every write passes `gatekeeper.py`. A bad
+   allowlist file stops startup; it is never partly loaded.
+2. **Identity re-verified immediately before each frame.** The full identity must match exactly one node, alone at
+   its address, seen in the last 3 s. It is made of product ID, product instance, device type, device class, function
+   name, device instance and function instance. A static address is never enough, because addresses can move.
+   Byte 7 of the announcement (capabilities) is **not** compared yet. **Decide at M3:** add it if captures show that it
+   never changes for a node, including across power cycles and while the device operates.
+3. **Exclusive `can0`.** One process holds an OS lock for its whole life. No `can2tcp`, no
+   shared sockets. **The lock stops only programs that check it: see blocker 2.**
+4. **Nothing stale leaves the controller.** `restart-ms 0`, a minimal TX queue, flush on error,
+   and no retry. **One-shot was part of this design and is not available: see blocker 1.**
+5. **No commands over MQTT.** Commands arrive only on the authenticated REST endpoint with a 2 s
+   lifetime, a UUID, the boot nonce, duplicate suppression and a rate limit. Losing the link
+   inhibits writes at once. Nothing is replayed after a reconnect, restart or reboot.
+
+### Write path
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant A as REST API
+  participant G as Gatekeeper
+  participant D as CAN driver
+  C->>A: POST /api/v1/command-tickets
+  A->>G: issue_ticket()
+  G-->>C: ticket, boot nonce, epochs (2 s starts now)
+  C->>A: POST /api/v1/commands (ticket, UUID, nonce, epochs, action)
+  A->>G: authorize()
+  Note over G: single use, not expired, not duplicate,<br/>rate, epochs, allowlist, identity
+  G-->>A: AuthorizedCommand
+  A->>D: execute()
+  Note over D: M0 stops here: ListenOnlyError
+  D->>G: redeem(), right before the frame
+  Note over G: same 2 s, identity checked again
+  D->>D: encode, send once
+```
+
+### Why the gateway issues tickets
+
+The Pi has no RTC, so its wall clock can be wrong after a cold start with no network. Phone
+clocks cannot be trusted for safety either. A client therefore never proves freshness with a
+timestamp. It returns a ticket the gateway issued.
+
+- A ticket is valid while its age is **less than 2.0 s** on the gateway's own monotonic clock.
+  At exactly 2.0 s it has expired.
+- The 2 s starts at issue and still applies at `redeem()`, just before the frame.
+- A ticket works once. A failed attempt still uses up the ticket and the UUID.
+- `boot_nonce` is new for each process, so nothing from before a restart is accepted.
+- The connection and inventory epochs must match, so a command formed against an old view of the
+  bus is refused.
+- The gatekeeper starts inhibited until the link is up. Bus-off and similar faults latch: a
+  reconnect does not clear them. **There is no reset command yet. Only a restart of the gateway clears a latch**, and
+  an automatic restart does so with nobody involved (blocker 4).
+- Addresses `0x00` and `0xFF` are refused as a precaution. No source says what they mean on this bus.
+- If the memory for used UUIDs fills up, new commands are refused. Old UUIDs are never forgotten.
+
+### M5 blockers
+
+**Every one of these must be solved before anything transmits on the coach.** In M0 they do no harm, because `can0`
+is listen-only.
+
+| # | Blocker | Evidence | Direction |
+| --- | --- | --- | --- |
+| 1 | The MCP2515 retries an unacknowledged frame without limit | Read in the driver source; M1B B8 tests it | See below |
+| 2 | Any process on the Pi's host network can send on `can0`, past the gatekeeper and the lock. That includes Home Assistant | Shown on `vcan0`: a container running as `nobody` with no capabilities sent a frame | A network namespace that only the gateway has |
+| 3 | Home Assistant's D-Bus access can probably start root units on the host, and so change `can0` | From the design. **Not tested** | A filtering proxy that exposes only BlueZ |
+| 4 | A container restart or reboot clears a latched fault, with nobody involved | Read in the code and Compose file | Decide whether a latch must survive a restart, and add an operator reset |
+| 5 | No session (seed/key) code and no verified encoder | Not written, on purpose | Design from M3 captures |
+| 6 | A node counts as present for 3 s after it was last heard. A change at that address inside the window is unseen until the new node announces itself | By design; tested up to that limit | Measure real announcement timing at M3, then choose the window |
+
+### Blocker 1 in detail: the MCP2515 keeps retrying
+
+- **No one-shot mode.** The Linux `mcp251x` driver does not support it. The only modes it lists
+  are triple sampling, loopback and listen-only. (Verified by reading the source for
+  `rpi-6.6.y`, `rpi-6.12.y`, `rpi-6.18.y` and mainline on 2026-12-21. Not yet tried on the Pi.)
+  Expect `one-shot on` to be rejected. Do not hide that error.
+- **What goes wrong.** Without one-shot, the controller retries a frame until another node
+  acknowledges it. If a command is sent while the tap is loose, it can go out when the tap is
+  plugged back in, minutes later. The 2 s limit cannot help once the frame is in the chip.
+- **The gateway cannot recall it.** A userspace flush does not reach a frame already loaded in the
+  MCP2515, and the container has no `NET_ADMIN` to reset the link. From the driver source,
+  `ip link set can0 down` on the host clears the pending transmit. M1B tests that.
+
+Options to decide at M5: a patched driver that sets the chip's one-shot bit, a small host helper
+that takes the link down when a frame is not confirmed in time, or a different CAN controller.
+
+Listen-only is not affected. In that mode the `rpi-6.18.y` kernel drops outgoing frames before they
+reach the driver (verified in source). M1B proves it on the wire.
+
+### What health and status mean
+
+- `GET /healthz` needs no token and answers 200 while the process serves. `degraded` means a fault is latched.
+  **`ok` does not mean the CAN link is up.**
+- The link state is in the snapshot: `commands_inhibited` and `inhibit_reason`.
+- After a permanent CAN fault, such as a wrong mode, the driver stops but the gateway keeps serving. Exiting would
+  cause a restart, and that would clear the latch.
+- Lost frames are written to the gateway log only. The API does not show them. An `rx_overruns` value of `None`
+  means the count could not be read. It is not zero.
+
+### What can reach what
+
+| Interface | Reachable from | Protection |
+| --- | --- | --- |
+| Gateway API, port 8099 | The Pi only, by default | Bearer token. Plain HTTP, so think before opening it to the LAN |
+| MQTT broker, port 1883 | The Pi only | Accounts and an ACL that denies command topics |
+| Home Assistant, port 8123 | **The whole coach network** | Home Assistant login. Finish onboarding at once |
+| `can0` | Any process on the Pi's host network | Listen-only mode |
+
+### What has not been proven yet
+
+- The hardware bench test (`pytest -m hil`) has never run.
+- `scripts/can0_listen_only.sh` is only checked as text and by shellcheck. It has never configured a real link.
+- The gateway's check of the CAN mode has only seen `vcan0` and made-up kernel messages, never an MCP2515.
+- The dashboard and templates have not run against real entities.
+
+M1B and M2 close these.
+
+## ADR-5: One web UI
+
+**Decision.** One web UI serves the phone and the wall display, using the same REST and WebSocket
+API as every other client. There is no second front end with its own rules. The UI has no special
+privileges: the gatekeeper decides.
+
+Clients mark data stale after 3 s without a message and disconnected after 10 s. A client that
+detects a gap in revisions asks for a new snapshot.
+
+## ADR-6: Native power protocols
+
+**Decision.** Read each power device through its own supported interface instead of a chain of
+converters.
+
+- Victron GX: local MQTT, **read-only**. The gateway subscribes to `N/<portal>/#`. The one publish it
+  may make is the keepalive on `R/<portal>/keepalive`, every 30 s. `W/` topics are blocked in code.
+- After any GX reconnect, all GX values are unavailable until the full publish completes.
+- The solar controller, inverter, shunt and BMS models are not known yet. M2 records them and M4
+  decides.
+
+## ADR-7: One owner for each value
+
+**Decision.** Each value has one primary source and at most one secondary. The secondary is used
+only while the primary is not valid.
+
+| Value | Primary | Secondary |
+| --- | --- | --- |
+| Lighting | IDS-CAN | BLE |
+| HVAC setpoint | Validated IDS-CAN | BLE |
+| Shore voltage and current | Watchdog | Inverter AC input |
+| Battery state of charge | Shunt | BMS |
+| Battery protection status | BMS | GX |
+| Solar | MPPT | GX |
+| Generator running | Dedicated status input | GX |
+| Tanks | IDS-CAN | BLE |
+
+### Freshness
+
+| Normal period | Stale after | Unavailable after |
+| --- | --- | --- |
+| 1 s or faster | more than 3 s | more than 10 s |
+| Slower than 1 s | more than 3 missed periods | more than 10 missed periods |
+
+### Invariants
+
+- A missing, null or timed-out value is `unavailable` with no value. It is **never `0`**. An empty
+  tank and a dead sensor must not look the same.
+- Total shore power is reported only when L1 and L2 are both valid.
+- A value restored after a restart is stale until a live reading confirms it.
+- Two valid sources that disagree produce `conflict`, not a guess or an average.
+- Every record carries its boot ID, epochs and revision. A client can tell a restart from a gap.
+- A requested value is never shown as the actual value.
+- MQTT is never retained and always QoS 0, so a broker cannot serve an old reading as current.
+
+## ADR-8: Kvaser Leaf v3 as the independent witness
+
+**Decision.** Use a Kvaser Leaf v3 at M1B, M3 and M5 to check what the HAT says. A device cannot
+prove its own silence.
+
+- Galvanically isolated, with a hardware Silent Mode and **no internal 120 ohm resistor** (owner's
+  brief; check the Kvaser manual).
+- Linux: mainline `kvaser_usb` through SocketCAN. The driver includes the Leaf v3's USB ID (verified
+  in `rpi-6.18.y`). **Never install CANlib on the same host.**
+- Windows: CANlib with CanKing 7.
+- Silent Mode is the default. Transmitting needs an explicit bench flag, and happens only on the bench.
+
+## Milestones
+
+| Gate | Allows | Record |
+| --- | --- | --- |
+| M0 | Software; BLE telemetry with writes disabled | [M0 checklist](M0_safety_checklist.md) |
+| M1A, M1B | HAT power, then CAN, on the bench only | [M1 bench](M1_bench_qualification.md) |
+| M2 | Coach survey and BLE soak. No CAN device connected | [M2 recon sheet](M2_coach_recon_sheet.md) |
+| M3 | Passive capture on the coach bus, listen-only | To be written from M2 results |
+| M4 | Power telemetry | To be written |
+| M5 | Control of allowlisted lighting | Needs all six [M5 blockers](#m5-blockers) solved |
+| M6 | Phase 2 hardware decision | To be written |
+
+Which test proves which rule: [test_traceability.md](test_traceability.md).
+
+## Sources
+
+- All IDS-CAN frame facts: `IDS-CAN.md`, "Reverse-engineering the OneControl bus", and `discover.yaml`, in
+  [andrewcfitz/esphome-onecontrol](https://github.com/andrewcfitz/esphome-onecontrol) at commit
+  `b3dc0b14231d99ba119b275ffcac3d770db00e74`. They come from a Grand Design coach, not this G3250. The notes cite
+  [manos/OneControl-RV-C-Protocol](https://github.com/manos/OneControl-RV-C-Protocol) and
+  [D-Jeffrey/UnityX-canbus](https://github.com/D-Jeffrey/UnityX-canbus).
+- [phurth/ha-onecontrol](https://github.com/phurth/ha-onecontrol) at v1.0.62
+- [john-k-mcdowell/My-Hughes-Power-Watchdog](https://github.com/john-k-mcdowell/My-Hughes-Power-Watchdog) at v0.14.0
+- [raspberrypi/linux](https://github.com/raspberrypi/linux), `drivers/net/can/spi/mcp251x.c`
+- [Waveshare 2-CH CAN HAT+ wiki](https://www.waveshare.com/wiki/2-CH_CAN_HAT+)

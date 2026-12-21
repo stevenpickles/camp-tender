@@ -1,0 +1,217 @@
+# M2 coach recon sheet: Brinkley Model G 3250
+
+**Look and record. No CAN device is connected to the coach in M2.** No HAT, no Leaf, no splitter.
+
+The one measurement that touches the bus is a resistance reading with a multimeter, with the coach fully powered down (section 3).
+
+- Write "not found" instead of leaving a blank. Do not guess.
+- Do not operate slides, jacks, awnings or the generator to find something out.
+- Serials, PINs and passwords go on paper or in a private file, **never in this git repo**.
+
+Date: ____________  Location: ____________  Outside temp: ______  Shore / battery: ____________
+
+## 1. Coach and Lippert parts
+
+| Item | Where found | Part / model number | Serial | Photo |
+| --- | --- | --- | --- | --- |
+| Coach VIN plate | | | | ☐ |
+| OCTP wall panel | | | | ☐ |
+| Unity or main controller | | | | ☐ |
+| Second controller, if any | | | | ☐ |
+| Leveling controller | | | | ☐ |
+| Slide controller | | | | ☐ |
+| HVAC controller or thermostat | | | | ☐ |
+| Generator controller | | | | ☐ |
+| Tank monitor | | | | ☐ |
+| TPMS or other add-ons | | | | ☐ |
+
+- [ ] OCTP firmware version, from its settings screen: ____________
+- [ ] BLE pairing: ☐ Connect button, on the panel or on screen ☐ PIN sticker only ☐ both
+- [ ] PIN sticker located. Do not write it here.
+
+## 2. OCTP connectors
+
+Pull the panel only if it comes away without force. Do not unplug anything.
+
+- [ ] Photo of the back of the panel, with every connector visible.
+- [ ] Is there an unused second (secondary) data port? ☐ yes ☐ no ☐ unsure
+
+| Connector | Label | Pins | Wire colors in pin order | In use? | Goes to |
+| --- | --- | --- | --- | --- | --- |
+| 1 | | | | | |
+| 2 | | | | | |
+| 3 | | | | | |
+
+- [ ] Connector maker's marking, to order a matching Y-harness: ____________
+- [ ] Which pins are CAN high, CAN low, 12 V and ground? Source (label or Lippert drawing): ____________
+      Leave blank if there is no source. **Do not work it out by probing a live connector.**
+
+## 3. Bus resistance, power off
+
+Do this only if section 2 identified the CAN pins from a label or drawing.
+
+**Warm the coach first. The furnace, LP detector and 12 V fridge stop during this.**
+
+Power everything down:
+
+- [ ] Shore cord unplugged
+- [ ] Generator off
+- [ ] Inverter off at its own switch
+- [ ] Solar disconnected at its breaker, **panel side first**, unless the controller's manual says otherwise
+- [ ] Battery disconnect off
+- [ ] Waited 5 min
+- [ ] **CAN pins to ground read 0 V DC. If not, stop.**
+
+| Measurement | Reading |
+| --- | --- |
+| CAN high to CAN low | ______ ohm |
+| CAN high to ground | ______ ohm |
+| CAN low to ground | ______ ohm |
+
+| High to low | Meaning |
+| --- | --- |
+| About 60 | Two terminators, as expected. Our tap must add none |
+| About 120 | Only one terminator. Record it, change nothing |
+| About 40 or less | Extra terminator or a fault. Record it, change nothing |
+| Open, or very high | Wrong pins, or the bus is split. Record it |
+
+- [ ] Power restored in reverse order (battery before solar). OCTP starts normally with no new faults: ____________
+
+## 4. Shore power and Watchdog
+
+- [ ] Service: ☐ 50 A ☐ 30 A  Watchdog: ☐ portable ☐ hardwired
+- [ ] Model from the label: ____________
+
+Read the BLE name in a phone scanner app or the Hughes app:
+
+| BLE name starts with | Generation |
+| --- | --- |
+| `PMD`, `PWS`, `PMS` | ☐ Gen 1, Bluetooth only |
+| `WD_V5_` | ☐ Gen 2 |
+| `WD_E5_` | ☐ Gen 2 |
+| `WD_V6_` | ☐ Gen 2 |
+| `WD_E6_` | ☐ Gen 2 |
+| `WD_E7_` | ☐ Gen 2 |
+| `WD_V7_` | ☐ Gen 2 |
+| Something else: ____________ | ☐ Not in the integration's list |
+
+- [ ] EPO and neutral protection are on. How checked: ____________
+- [ ] Clock shown in the Hughes app: ____________  Real time: ____________ (see M0, section 1)
+
+## 5. Power bay
+
+| Item | Maker and model | Serial | Rating | Data ports | Photo |
+| --- | --- | --- | --- | --- | --- |
+| Solar controller | | | | | ☐ |
+| Solar panels, count and watts | | | | | ☐ |
+| Inverter or inverter/charger | | | | | ☐ |
+| Converter/charger | | | | | ☐ |
+| Transfer switch | | | | | ☐ |
+| Battery shunt or monitor | | | | | ☐ |
+| Batteries, count and type | | | | | ☐ |
+| BMS, if separate | | | | | ☐ |
+| Low-temperature charge protection | | | | | ☐ |
+
+- [ ] Solar controller is ☐ Victron ☐ Rich Solar ☐ other: ____________
+- [ ] Victron GX fitted? ☐ yes ☐ no  Model: ____________  Firmware: ____________
+      - VRM portal ID, kept privately: ☐ recorded
+      - Local MQTT: ☐ on ☐ off. **Leave it as you found it.** M4 decides.
+- [ ] Battery readings now. Each display: ____________  Meter at the terminals: ______ V
+
+## 6. Generator
+
+- [ ] ☐ None ☐ prep only ☐ installed. Maker and model: ____________  Fuel: ____________
+- [ ] Hours: ______  Start control: ☐ OCTP ☐ own panel ☐ both
+- [ ] Is there an auto-start function? ☐ yes ☐ no ☐ unknown. **If yes, is it off?** ____________
+- [ ] A possible "running" signal, from its manual only: ____________
+
+## 7. Wi-Fi bridge check
+
+- [ ] Scan from a phone. Is there a network called `MyRV_` plus a serial? ☐ yes ☐ no. Name, kept privately: ☐
+- Do not join it. This only decides whether the TCP 6969 option exists.
+
+## 8. Mounting and RF
+
+- [ ] Pi location: ____________  Distance to OCTP: ______  to Watchdog: ______
+- [ ] 12 V source with a fuse close by: ____________  Lowest and highest temperature there: ______ / ______
+- [ ] Metal between the Pi and either BLE device? ____________
+- [ ] Ethernet possible? ☐ yes ☐ no
+
+| BLE device | RSSI at the Pi's spot | RSSI at 1 m |
+| --- | --- | --- |
+| OneControl gateway | ______ dBm | ______ dBm |
+| Watchdog | ______ dBm | ______ dBm |
+
+## 9. BLE soak baseline
+
+Finish the [M0 checklist](M0_safety_checklist.md) first. **All write entities stay disabled.** Run at least 24 h with phones' OneControl
+and Hughes apps closed. This is the number that IDS-CAN has to beat.
+
+Start: ____________  End: ____________
+
+| Measure | OneControl | Watchdog |
+| --- | --- | --- |
+| Hours run | | |
+| Disconnects | | |
+| Longest gap in data | | |
+| Total time unavailable | | |
+| Percent available | | |
+| Typical time to reconnect | | |
+| Needed a restart by hand? How many times | | |
+| Did "unavailable" ever show as 0? | ☐ no ☐ yes | ☐ no ☐ yes |
+
+- [ ] Compare 3 readings with the factory displays:
+
+| Reading | Home Assistant | Factory display | Match |
+| --- | --- | --- | --- |
+| | | | ☐ |
+| | | | ☐ |
+| | | | ☐ |
+
+- [ ] OCTP worked normally all through the soak. Notes: ____________
+- [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
+
+## 10. Entity IDs
+
+Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them from memory.
+
+| What | Entity ID | Sample value | Enabled |
+| --- | --- | --- | --- |
+| Fresh tank | | | ☐ |
+| Grey tank 1 | | | ☐ |
+| Grey tank 2 | | | ☐ |
+| Black tank | | | ☐ |
+| System voltage | | | ☐ |
+| In-Motion Lockout (sensor) | | | ☐ |
+| Data Healthy | | | ☐ |
+| Slide states | | | ☐ |
+| Awning states | | | ☐ |
+| Generator state | | | ☐ |
+| Shore L1 voltage | | | ☐ |
+| Shore L1 current | | | ☐ |
+| Shore L2 voltage | | | ☐ |
+| Shore L2 current | | | ☐ |
+| Shore error code | | | ☐ |
+| Neutral Detection (sensor) | | | ☐ |
+
+Write down each **disabled** writable entity too, in the M0 checklist tables.
+
+## 11. Photo list
+
+- [ ] Every label in section 1
+- [ ] Back of the OCTP, wide and close
+- [ ] Each controller, wide and close, connectors readable
+- [ ] Power bay, wide, then each device
+- [ ] Fuse and breaker panels, with their labels
+- [ ] Watchdog label
+- [ ] Proposed Pi location
+- [ ] OCTP screens: lights, tanks, climate, faults, about
+
+Remove location data, and cover PINs and serials, before sharing any photo.
+
+## Result
+
+- [ ] Everything is filled in or marked "not found".
+- [ ] Problems to solve before M3: ________________________________
+
+Name: ____________  Date: ____________

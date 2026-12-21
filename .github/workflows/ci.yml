@@ -1,0 +1,123 @@
+# The gate for every pull request: the same commands as `make check`, plus the
+# parts a Windows workstation cannot run (vcan0) and the Compose stack.
+#
+# Third-party actions are pinned to full commit SHAs. Dependabot moves them.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main, "feature/**", "release/**"]
+  schedule:
+    # A new advisory can land against unchanged code.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  check:
+    name: check (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy gateway/src
+      - run: uv run pytest
+
+  vcan:
+    name: vcan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Without this a missing interface would skip the tests and look green.
+      CAMP_TENDER_REQUIRE_VCAN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Bring up vcan0
+        run: |
+          sudo modprobe vcan || {
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe vcan
+          }
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 up
+      - run: uv sync
+      - run: uv run pytest -m vcan
+
+  compose:
+    name: compose and image (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Pi is arm64, so build and test the image there too.
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make compose-check
+      - name: Build the gateway image
+        run: docker build -f gateway/Dockerfile -t camp-tender:ci .
+      - name: Lint the shell scripts
+        # Pinned: the runners carry older versions that report different things.
+        run: docker run --rm -v "$PWD:/mnt:ro" koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d scripts/*.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync
+      - name: Test the shipped broker configuration on a real broker
+        shell: bash # adds pipefail, so tee cannot hide a failure
+        run: |
+          docker pull "$(sed -n 's/^ *image: *\(eclipse-mosquitto:[^ ]*\).*/\1/p' docker-compose.yml)"
+          uv run pytest -m docker | tee docker-tests.txt
+          # A skipped test here would look like a pass.
+          ! grep -qE '[0-9]+ skipped' docker-tests.txt
+
+  dependencies:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Reject locked dependencies with known vulnerabilities
+        run: |
+          uv export --no-emit-project --format requirements-txt > requirements.txt
+          uvx pip-audit==2.10.0 --require-hashes --disable-pip -r requirements.txt
+
+  # The one check to require in the branch rules: it fails unless every job
+  # above succeeded, so the rules need no edit when a job is added or renamed.
+  gate:
+    name: gate
+    if: always()
+    needs: [check, vcan, compose, dependencies]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
