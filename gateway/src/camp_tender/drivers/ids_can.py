@@ -224,9 +224,10 @@ def parse_link_message(message: bytes) -> LinkInfo:
 
 
 def read_link(interface: str) -> LinkInfo | None:
-    """Ask the kernel about an interface. None if it cannot be asked or understood.
+    """Ask the kernel about an interface. None only on a platform without netlink.
 
-    Raises ``CanLinkError`` if the interface does not exist.
+    Raises ``CanLinkError`` if the interface does not exist or the kernel gave no usable
+    answer. That may pass, so the caller can retry; it must not use the interface meanwhile.
     """
     family: Any = getattr(socket, "AF_NETLINK", None)
     if family is None:
@@ -247,8 +248,7 @@ def read_link(interface: str) -> LinkInfo | None:
             raise OSError(code, os.strerror(code))
         return parse_link_message(message)
     except (OSError, ValueError) as exc:
-        log.warning("cannot read the link settings of %s: %s", interface, exc)
-        return None
+        raise CanLinkError(f"cannot read the link settings of {interface}: {exc}") from exc
 
 
 def check_link(

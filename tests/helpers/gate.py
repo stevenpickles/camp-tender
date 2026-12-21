@@ -30,6 +30,7 @@ def identity(
 ) -> NodeIdentity:
     fields = {
         "product_id": 0x1234,
+        "product_instance": 0,
         "device_type_raw": 0x1E,
         "function_name": 0x0042,
         "device_instance": 0,

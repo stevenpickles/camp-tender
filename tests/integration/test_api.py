@@ -122,6 +122,19 @@ async def test_every_route_needs_the_token(app: FastAPI, driver: RecordingDriver
     assert driver.calls == 0
 
 
+async def test_only_the_exact_health_path_is_open(app: FastAPI) -> None:
+    async def reached() -> dict[str, bool]:
+        return {"reached": True}
+
+    paths = ["/healthz/", "/healthz/more", "/healthz2", "/healthz.json", "/Healthz", "//healthz"]
+    for path in paths:
+        app.add_api_route(path, reached)  # as if someone added a route there later
+    async with client_for(app) as anonymous:
+        assert (await anonymous.get("/healthz")).status_code == 200
+        for path in [*paths, "/healthz%2Fmore", "/healthz;x", "/healthz%00"]:
+            assert (await anonymous.get(f"http://gateway{path}")).status_code == 401, path
+
+
 async def test_token_is_never_logged(
     app: FastAPI,
     client: httpx.AsyncClient,

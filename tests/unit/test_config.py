@@ -32,6 +32,13 @@ def test_safe_defaults() -> None:
     assert loaded.allowlist_path is None
 
 
+@pytest.mark.parametrize("off", ["false", "False", "0", "no", "off"])
+@pytest.mark.parametrize("enabled", ["true", "false"])
+def test_transmit_cannot_be_configured(off: str, enabled: str) -> None:
+    with pytest.raises(ConfigError, match="CAN_LISTEN_ONLY=false is refused"):
+        settings(CAMP_TENDER_CAN_LISTEN_ONLY=off, CAMP_TENDER_CAN_ENABLED=enabled)
+
+
 @pytest.mark.parametrize(
     "token",
     [
@@ -102,6 +109,7 @@ def test_topic_prefix_cannot_be_a_wildcard_or_victron_write(prefix: str) -> None
 def raw_entry(**changes: Any) -> dict[str, Any]:
     identity = {
         "product_id": 1,
+        "product_instance": 0,
         "device_type_raw": 30,
         "device_class": "latching_relay",
         "function_name": 2,
@@ -201,6 +209,8 @@ def test_malformed_documents_are_rejected(tmp_path: Path, document: str) -> None
         {"logical_device_id": ""},
         {"identity": {"product_id": 0x10000}},
         {"identity": {"product_id": None}},
+        {"identity": {"product_instance": None}},
+        {"identity": {"product_instance": 0x100}},
         {"identity": {"address": 0x40}},
     ],
     ids=str,

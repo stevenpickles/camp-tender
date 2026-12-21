@@ -97,6 +97,7 @@ class NodeIdentity(Frozen):
     """Everything that must still match when a frame is sent. An address is not identity."""
 
     product_id: int = Field(ge=0, le=0xFFFF)
+    product_instance: int = Field(ge=0, le=0xFF)
     device_type_raw: int = Field(ge=0, le=0xFF)
     device_class: DeviceClass
     function_name: int = Field(ge=0, le=0xFFFF)

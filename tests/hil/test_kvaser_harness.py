@@ -136,6 +136,7 @@ def test_acknowledgement_does_not_leave_silent_mode(network: hil.MockNetwork) ->
         (False, {"driver": "mcp251x"}, "only the Leaf"),
         (False, {"driver": None}, "only the Leaf"),
         (False, {"restart_ms": 100}, "restart-ms 0"),
+        (False, {"restart_ms": None}, "reports None"),
     ],
 )
 def test_socketcan_refuses_a_link_in_the_wrong_mode(
@@ -182,6 +183,7 @@ def test_parse_link_without_can_details_is_not_listen_only() -> None:
     parsed = hil.parse_link('[{"flags": ["UP"]}]', None)
     assert not parsed.listen_only
     assert parsed.bitrate is None
+    assert parsed.restart_ms is None
 
 
 def test_interface_name_cannot_smuggle_an_option() -> None:

@@ -115,12 +115,21 @@ def test_directed_header_matches_the_documented_frames() -> None:
 
 
 def test_announcement_fields() -> None:
-    frame = announce(0x40, RELAY, at=0.0, product_id=0xABCD, function_name=0x0102, instances=0x73)
+    frame = announce(
+        0x40,
+        RELAY,
+        at=0.0,
+        product_id=0xABCD,
+        product_instance=0x5A,
+        function_name=0x0102,
+        instances=0x73,
+    )
     decoded = decode_device_id(frame, LIGHTS)
     assert decoded is not None
     address, node = decoded
     assert address == 0x40
     assert (node.product_id, node.device_type_raw, node.function_name) == (0xABCD, RELAY, 0x0102)
+    assert node.product_instance == 0x5A
     assert (node.device_instance, node.function_instance) == (7, 3)
     assert node.device_class is DeviceClass.LATCHING_RELAY
 

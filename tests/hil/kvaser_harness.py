@@ -108,7 +108,7 @@ class LinkInfo:
     up: bool
     bitrate: int | None
     listen_only: bool
-    restart_ms: int
+    restart_ms: int | None
     driver: str | None
 
 
@@ -120,7 +120,7 @@ def parse_link(raw: str, driver: str | None) -> LinkInfo:
         up="UP" in link.get("flags", []),
         bitrate=info.get("bittiming", {}).get("bitrate"),
         listen_only="LISTEN-ONLY" in {str(mode).upper() for mode in info.get("ctrlmode", [])},
-        restart_ms=int(info.get("restart_ms", 0)),
+        restart_ms=info.get("restart_ms"),
         driver=driver,
     )
 
@@ -163,8 +163,11 @@ def check_link(config: HarnessConfig, link: LinkInfo) -> None:
         )
     if link.listen_only:
         raise HarnessRefused(f"{config.channel} is listen-only and cannot transmit")
-    if link.restart_ms:
-        raise HarnessRefused(f"{config.channel} must use restart-ms 0, so bus-off stays off")
+    if link.restart_ms != 0:
+        raise HarnessRefused(
+            f"{config.channel} must use restart-ms 0, so bus-off stays off; "
+            f"it reports {link.restart_ms}"
+        )
 
 
 def open_bus(

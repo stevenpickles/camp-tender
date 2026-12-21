@@ -204,6 +204,12 @@ def zero_defaults(name: str, source: str) -> list[str]:
     return found
 
 
+def shell_zero_defaults(name: str, text: str) -> list[str]:
+    """The same in shell, in jq, and in Python written inside a shell script."""
+    pattern = r"\$\{\w+:?[-=]0\}|//\s*0\b|\bor 0\b|\.get\([^()]*,\s*0(\.0*)?\)|\|\| echo \"?0\b"
+    return [f"{name}: {line}" for line in active_lines(text) if re.search(pattern, line)]
+
+
 def compose_problems(text: str) -> list[str]:
     document: dict[str, Any] = yaml.safe_load(text)
     found = []

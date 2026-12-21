@@ -307,6 +307,28 @@ async def test_a_gx_that_goes_quiet_ages_out(bench: Bench) -> None:
         assert bench.read() == GONE
 
 
+@pytest.mark.parametrize("completed_once", [True, False])
+async def test_a_gx_that_stops_completing_is_dropped(bench: Bench, completed_once: bool) -> None:
+    """Values still arrive, but nothing shows that they are the whole and current picture."""
+    async with bench.running() as gx:
+        if completed_once:
+            gx.complete()
+        for _ in range(2):
+            gx.say(VOLTS.path, 13.2)
+            await bench.settle()
+            await bench.pacer.step()
+        gx.say(VOLTS.path, 13.2)
+        await bench.settle()
+        assert bench.driver.connected is completed_once, "60 s is not yet too long"
+        assert len(bench.clients) == 1
+        await bench.pacer.step()
+        await until(lambda: bench.links and not bench.links[-1])
+        assert not bench.driver.connected
+        assert bench.read() == GONE
+        await bench.pacer.step()
+        await until(lambda: len(bench.clients) == 2, "it reconnects")
+
+
 def test_shipped_fields_guess_no_device_instance() -> None:
     assert GX_FIELDS
     assert all(field.path.startswith("system/0/") for field in GX_FIELDS)

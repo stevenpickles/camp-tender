@@ -111,14 +111,43 @@ def test_wall_clock_is_detected(bad: str) -> None:
 
 
 def test_missing_readings_never_default_to_zero() -> None:
-    telemetry = {name: text for name, text in FILES.items() if name != "cli.py"}
-    assert [p for name, text in telemetry.items() for p in rules.zero_defaults(name, text)] == []
+    """Not in the gateway, nor in the scripts and the bench harness that judge the hardware."""
+    python = dict(FILES)
+    shell = {}
+    for folder in ("scripts", "tests/hil"):
+        for path in sorted((REPO / folder).rglob("*")):
+            name = path.relative_to(REPO).as_posix()
+            if path.suffix == ".py":
+                python[name] = path.read_text(encoding="utf-8")
+            elif path.suffix == ".sh":
+                shell[name] = path.read_text(encoding="utf-8")
+    assert {"scripts/ha_entity_audit.py", "tests/hil/kvaser_harness.py"} <= set(python)
+    assert "scripts/can0_listen_only.sh" in shell
+    found = [p for name, text in python.items() for p in rules.zero_defaults(name, text)]
+    found += [p for name, text in shell.items() for p in rules.shell_zero_defaults(name, text)]
+    # Counts how often each bit rate was seen. No votes really is zero votes.
+    assert found == ["cli.py: votes.get(b + 1, 0)"]
 
 
 @pytest.mark.parametrize("bad", ["x = reading or 0", "x = data.get('value', 0.0)"])
 def test_zero_default_is_detected(bad: str) -> None:
     assert rules.zero_defaults("drivers/victron_gx.py", bad)
     assert not rules.zero_defaults("drivers/victron_gx.py", "x = data.get('value')")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        'restart="${restart_ms:-0}"',
+        "jq '.restart_ms // 0'",
+        'print(info.get("restart_ms", 0))',
+        "value = reading or 0",
+        "n=$(cat /sys/x || echo 0)",
+    ],
+)
+def test_zero_default_in_a_script_is_detected(bad: str) -> None:
+    assert rules.shell_zero_defaults("scripts/x.sh", bad)
+    assert not rules.shell_zero_defaults("scripts/x.sh", f"# {bad}")
 
 
 # --- Compose ---

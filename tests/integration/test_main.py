@@ -100,6 +100,59 @@ async def test_permanent_can_failure_is_degraded_but_still_serves(
     assert attempts == ["can0"], "a wrong mode is never retried"
 
 
+class StubCan:
+    """A CAN driver whose link is up and which itself never touches the gatekeeper."""
+
+    def __init__(self, gateway: main.Gateway) -> None:
+        self.gate = gateway.gatekeeper
+        self.end: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self.latched_when_cancelled: bool | None = None
+
+    async def run(self) -> None:
+        self.gate.link_up()
+        try:
+            await self.end
+        except asyncio.CancelledError:
+            self.latched_when_cancelled = self.gate.fault_latched
+            raise
+
+
+@pytest.fixture
+async def stubbed(tmp_path: Path) -> tuple[main.Gateway, StubCan]:
+    gateway = main.Gateway(settings(tmp_path), ())
+    stub = StubCan(gateway)
+    gateway.can = stub  # type: ignore[assignment]
+    return gateway, stub
+
+
+async def test_shutdown_inhibits_before_it_stops_the_can_driver(
+    stubbed: tuple[main.Gateway, StubCan],
+) -> None:
+    gateway, stub = stubbed
+    async with running(gateway):
+        await until(lambda: not gateway.gatekeeper.inhibited)
+    assert stub.latched_when_cancelled is True
+    assert gateway.gatekeeper.inhibit_reason is not None
+    assert "shutting down" in gateway.gatekeeper.inhibit_reason
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("bug")], ids=["returns", "raises"])
+async def test_commands_stop_when_the_can_task_ends(
+    stubbed: tuple[main.Gateway, StubCan], error: Exception | None
+) -> None:
+    gateway, stub = stubbed
+    async with running(gateway) as client:
+        await until(lambda: not gateway.gatekeeper.inhibited)
+        if error is None:
+            stub.end.set_result(None)
+        else:
+            stub.end.set_exception(error)
+        await until(lambda: gateway.gatekeeper.fault_latched)
+        assert (await client.get("/healthz")).json() == {"status": "degraded"}
+        gateway.gatekeeper.link_up()
+        assert gateway.gatekeeper.inhibited, "nothing automatic may clear it"
+
+
 @pytest.mark.parametrize("token", [None, "", "changeme-changeme-changeme"])
 def test_process_refuses_to_start_without_a_real_token(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, token: str | None

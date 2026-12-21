@@ -110,6 +110,7 @@ def test_empty_allowlist_denies_every_node() -> None:
     "change",
     [
         {"product_id": 0x1235},
+        {"product_instance": 1},
         {"device_type_raw": 0x21},
         {"function_name": 0x0043},
         {"device_instance": 1},

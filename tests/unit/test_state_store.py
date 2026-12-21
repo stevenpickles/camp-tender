@@ -222,6 +222,20 @@ def test_link_loss_is_immediate_and_only_affects_its_source(bench: Bench) -> Non
     assert bench.read(VOLTS) == (Quality.VALID, 13.0)
 
 
+def test_samples_are_refused_while_the_link_is_down(bench: Bench) -> None:
+    """Newer than the loss, so only the state of the link says not to believe it."""
+    bench.store.set_link(Source.WATCHDOG, False)
+    bench.clock.advance(1.0)
+    assert bench.feed(L1, 100.0) is None
+    assert bench.read(L1) == GONE
+    bench.feed(VOLTS, 13.0, Source.SHUNT)
+    assert bench.read(VOLTS) == (Quality.VALID, 13.0), "another source is not affected"
+    bench.store.set_link(Source.WATCHDOG, True)
+    assert bench.read(L1) == GONE, "and it was not kept for later"
+    bench.feed(L1, 101.0)
+    assert bench.read(L1) == (Quality.VALID, 101.0)
+
+
 def test_reconnect_does_not_revive_old_values(bench: Bench) -> None:
     bench.feed(L1, 100.0)
     bench.clock.advance(0.5)

@@ -130,6 +130,10 @@ def decode_device_id(
     IDS-CAN.md, "Self-discovery": product ID (0-1), product instance (2), device type (3),
     function name (4-5), device instance and function instance nibbles (6), capabilities
     (7), big-endian. # VERIFY_FROM_M3_CAPTURE
+
+    TODO(M3): capabilities are not part of the identity. If a capture shows that byte 7 never
+    changes for a node, including across power cycles and while it operates, add it: two
+    nodes that differ only there and share an address look like one node until then.
     """
     header = decode_broadcast(frame)
     if header is None or header.message_type != MessageType.DEVICE_ID:
@@ -139,6 +143,7 @@ def decode_device_id(
         return None
     return header.source, NodeIdentity(
         product_id=int.from_bytes(data[0:2], "big"),
+        product_instance=data[2],
         device_type_raw=data[3],
         device_class=device_classes.get(data[3], DeviceClass.UNKNOWN),
         function_name=int.from_bytes(data[4:6], "big"),

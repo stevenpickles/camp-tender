@@ -13,6 +13,7 @@ from camp_tender.models import (
     CommandRequest,
     DenyReason,
     DeviceClass,
+    NodeDescriptor,
 )
 
 from tests.helpers.gate import Rig, entry, identity
@@ -68,6 +69,26 @@ def test_inventory_epoch_change_voids_the_authorization(rig: Rig) -> None:
     command = rig.gate.authorize(rig.request())
     rig.inventory.inventory_epoch += 1
     assert reason_of(rig.gate.redeem, command) is DenyReason.STALE_INVENTORY_EPOCH
+
+
+@pytest.mark.parametrize("step", ["authorize", "redeem"])
+def test_inventory_change_between_the_two_lookups(rig: Rig, step: str) -> None:
+    """Each lookup looks right on its own, but they describe two different moments."""
+    request = rig.request()
+    command = rig.gate.authorize(request) if step == "redeem" else None
+    lookup = rig.inventory.at_address
+
+    def changes_afterwards(address: int) -> tuple[NodeDescriptor, ...]:
+        found = lookup(address)
+        rig.inventory.inventory_epoch += 1
+        return found
+
+    rig.inventory.at_address = changes_afterwards  # type: ignore[method-assign]
+    if command is None:
+        reason = reason_of(rig.gate.authorize, request)
+    else:
+        reason = reason_of(rig.gate.redeem, command)
+    assert reason is DenyReason.STALE_INVENTORY_EPOCH
 
 
 def test_node_goes_stale_between_authorize_and_redeem(rig: Rig) -> None:

@@ -17,6 +17,7 @@ from typing import Any
 
 import aiomqtt
 import pytest
+import yaml
 from camp_tender.drivers.base import Sample
 from camp_tender.models import Source
 from camp_tender.mqtt_pub import MqttPublisher, TelemetryEntity, publish_client_factory
@@ -25,7 +26,9 @@ from camp_tender.state_store import StateStore
 pytestmark = pytest.mark.docker
 
 REPO = Path(__file__).resolve().parents[2]
-IMAGE = "eclipse-mosquitto:2.1.4-alpine"
+COMPOSE = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))
+# Tag and digest, as shipped. A pull by digest stores no tag, so the tag alone may be unknown.
+IMAGE: str = COMPOSE["services"]["mosquitto"]["image"]
 PASSWORD = "throwaway"
 
 

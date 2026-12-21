@@ -29,5 +29,5 @@ WORKDIR /app
 USER 10001:10001
 # The slim image has no curl. A wildcard bind address is not one to connect to.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["python", "-c", "import os, urllib.request as u; h = os.environ.get('CAMP_TENDER_API_HOST') or '127.0.0.1'; h = '127.0.0.1' if h == '0.0.0.0' else h; p = os.environ.get('CAMP_TENDER_API_PORT') or '8099'; u.urlopen(f'http://{h}:{p}/healthz', timeout=4)"]
+    CMD ["python", "-c", "import os, urllib.request as u; h = os.environ.get('CAMP_TENDER_API_HOST') or '127.0.0.1'; h = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(h, h); h = f'[{h}]' if ':' in h else h; p = os.environ.get('CAMP_TENDER_API_PORT') or '8099'; u.urlopen(f'http://{h}:{p}/healthz', timeout=4)"]
 ENTRYPOINT ["camp-tender"]

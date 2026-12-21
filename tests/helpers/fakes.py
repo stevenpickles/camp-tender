@@ -101,13 +101,14 @@ def announce(
     *,
     at: float,
     product_id: int = 0x1234,
+    product_instance: int = 0,
     function_name: int = 0x0042,
     instances: int = 0x01,
 ) -> CanFrame:
     """A DEVICE_ID broadcast."""
     data = (
         product_id.to_bytes(2, "big")
-        + bytes([0, device_type])
+        + bytes([product_instance, device_type])
         + function_name.to_bytes(2, "big")
         + bytes([instances, 0])
     )

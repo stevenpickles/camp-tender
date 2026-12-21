@@ -275,6 +275,37 @@ async def test_motor_announcement_waiting_in_the_queue_stops_the_frame(rig: Rig)
         await refused(rig, lambda: rig.driver.execute(command), CommandDenied)
 
 
+async def test_frames_that_keep_coming_stop_the_frame(rig: Rig) -> None:
+    """The queue never runs empty, so what is in it is unknown: any of it could be a motor."""
+    async with rig.running():
+        await rig.ready()
+        command = rig.gate.authorize(rig.request())
+        again = announce(0x40, RELAY, at=rig.clock.now)  # changes nothing in the inventory
+        rig.bus.recv = lambda timeout: again  # type: ignore[method-assign]
+        error = await refused(rig, lambda: rig.driver.execute(command), CommandDenied)
+        assert "still waiting" in str(error)
+        del rig.bus.recv
+        await rig.driver.execute(command)
+        assert len(rig.sent) == 1, "nothing else was wrong with the command"
+
+
+async def test_nodes_that_differ_only_in_product_instance_are_ambiguous(rig: Rig) -> None:
+    """Two boards of one kind at one address. Taken for one node, both would act."""
+    async with rig.running():
+        await rig.ready()
+        await rig.driver.execute(rig.gate.authorize(rig.request()))
+        for turn in range(6):
+            rig.clock.advance(1.0)
+            frame = announce(0x40, RELAY, at=rig.clock.now, product_instance=(turn + 1) % 2)
+            await rig.hear(frame)
+            nodes = rig.inventory.at_address(0x40)
+            assert {node.identity.product_instance for node in nodes} == {0, 1}
+            with pytest.raises(CommandDenied) as caught:
+                rig.gate.authorize(rig.request())
+            assert caught.value.reason is DenyReason.NODE_AMBIGUOUS
+    assert len(rig.sent) == 1
+
+
 async def test_light_moved_and_motor_took_its_address(rig: Rig) -> None:
     async with rig.running():
         await rig.ready()
@@ -373,6 +404,20 @@ async def test_bus_off_latches_through_reconnects(rig: Rig) -> None:
             rig.gate.issue_ticket()
         assert caught.value.reason is DenyReason.INHIBITED
         await refused(rig, lambda: rig.driver.execute(command), CommandDenied, CanLinkError)
+
+
+@pytest.mark.parametrize("kind", [0x040, 0x100], ids=["bus-off", "restarted"])
+async def test_a_bus_off_error_frame_latches_too(rig: Rig, kind: int) -> None:
+    """linux/can/error.h: CAN_ERR_BUSOFF, CAN_ERR_RESTARTED. By the time anyone asks for the
+    state, a restarted controller reads as active again, so the frame is the only witness."""
+    async with rig.running():
+        await rig.ready()
+        command = rig.gate.authorize(rig.request())
+        rig.bus.incoming.put(CanFrame(kind, True, bytes(8), 0.0, is_error=True))
+        await until(lambda: rig.links == [True, False, True])
+        assert rig.gate.fault_latched
+        await rig.ready()
+        await refused(rig, lambda: rig.driver.execute(command), CommandDenied)
 
 
 async def test_nothing_is_replayed_after_a_link_loss(rig: Rig) -> None:
