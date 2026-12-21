@@ -86,7 +86,7 @@ jobs:
         run: docker run --rm -v "$PWD:/mnt:ro" koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d scripts/*.sh
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync
-      - name: Test the shipped broker and D-Bus filter configuration for real
+      - name: Start the gateway image, and test the shipped broker and D-Bus filter
         shell: bash # adds pipefail, so tee cannot hide a failure
         run: |
           docker pull "$(sed -n 's/^ *image: *\(eclipse-mosquitto:[^ ]*\).*/\1/p' docker-compose.yml)"

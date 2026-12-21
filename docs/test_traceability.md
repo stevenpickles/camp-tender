@@ -22,12 +22,14 @@ Each name was checked against the suite, and its test read. Put `test_` in front
 | **main** | `tests/integration/test_main.py` |
 | **ws** | `tests/integration/test_ws.py` |
 | **broker** | `tests/integration/test_mqtt_broker.py` |
+| **image** | `tests/integration/test_gateway_image.py` |
 | **vcan** | `tests/integration/test_vcan.py` |
 | **harness** | `tests/hil/test_kvaser_harness.py` |
 
 What these tests do not cover:
 
-- **vcan** tests need Linux with `vcan0`. **broker** tests need Docker (`pytest -m docker`). CI runs both; elsewhere they skip.
+- **vcan** tests need Linux with `vcan0`. **broker** and **image** tests need Docker (`pytest -m docker`). CI runs them all; elsewhere they skip.
+- **image** starts the gateway container without a network, so it has no `can0` and no broker.
 - Bus-off, overruns and wrong CAN modes are simulated, by a fake controller state, fake error frames and made-up kernel messages. No test here has touched an MCP2515.
 - `tests/hil/test_bench.py` (`pytest -m hil`) has never run. It waits for M1B.
 
@@ -104,6 +106,7 @@ What these tests do not cover:
 | I8 | Compose: pinned images, no `--privileged`, no `NET_ADMIN` | **arch** `compose_is_unprivileged_and_pinned`, `bad_compose_is_detected` | None | M0 |
 | I9 | The Kvaser harness cannot transmit without the bench flag | **harness** `transmit_needs_the_exact_acknowledgement`, `silent_is_the_default`, `cli_refuses_to_transmit_without_acknowledgement` | M1B | M0, M1B |
 | I10 | The shipped broker settings refuse anonymous clients and every command topic | **broker** `shipped_acl_lets_nobody_command`, `anonymous_clients_are_refused` | None | M0 |
+| I11 | The shipped container starts locked down, reports its health truthfully and stops cleanly | **image** `the_image_starts_locked_down_and_serves_the_api`, `the_health_check_fails_when_the_api_does_not_answer`, `docker_stop_ends_it_cleanly` | M1B | M0, M1B |
 
 ## Outside this software
 

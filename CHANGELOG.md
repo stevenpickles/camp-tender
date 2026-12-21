@@ -12,6 +12,8 @@ Notable changes to camp-tender. The format follows
   listen-only IDS-CAN driver, read-only Victron GX driver, REST and WebSocket
   API, telemetry-only MQTT, Compose stack, host units, bench scripts, tests and
   runbooks. No hardware has been validated yet.
+- CI starts the gateway image on amd64 and arm64 and checks its health check, API and
+  clean stop.
 
 ### Security
 
