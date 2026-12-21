@@ -1,0 +1,38 @@
+# Gives Home Assistant the host's Bluetooth service, and nothing else on the D-Bus.
+#
+#   sudo apt install xdg-dbus-proxy
+#   sudo install -m 0644 host/camp-tender-dbus-proxy.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now camp-tender-dbus-proxy
+#
+# Home Assistant runs as root. With the host's own D-Bus socket it could ask systemd
+# to start a root unit, and that could take can0 out of listen-only. --filter hides
+# every service except the ones named here, so do not add another --talk.
+
+[Unit]
+Description=camp-tender D-Bus filter (BlueZ only)
+Requires=dbus.socket
+After=dbus.socket
+# Docker starts Home Assistant at boot, and its mount needs the directory below.
+Before=docker.service
+
+[Service]
+ExecStart=/usr/bin/xdg-dbus-proxy unix:path=/run/dbus/system_bus_socket /run/camp-tender-dbus/system_bus_socket --filter --talk=org.bluez
+Restart=always
+RestartSec=2
+RuntimeDirectory=camp-tender-dbus
+# Keep the same directory across a restart, or the container's mount would go stale.
+RuntimeDirectoryPreserve=yes
+# Only root may connect. Home Assistant is root in its container.
+UMask=0077
+# It stays root because D-Bus checks that the caller's user matches the proxy's, but
+# it needs no capability, no network and no write access anywhere else.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

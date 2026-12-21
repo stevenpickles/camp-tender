@@ -73,6 +73,7 @@ What these tests do not cover:
 | B13 | Transmit mode is refused on every real CAN interface, whatever encoder is fitted | **link** `transmit_is_blocked_on_anything_but_vcan_and_says_why`, `an_encoder_does_not_unblock_a_real_interface`; **config** `transmit_cannot_be_configured` | None | M0 |
 | B14 | The host script sets listen-only, 250 kbit/s, `restart-ms 0` and no one-shot, or fails (checked as text only) | **arch** `can0_service_configures_listen_only_or_fails`, `weakened_can0_setup_is_detected`, `nothing_turns_one_shot_on` | M1B B2, B4 | M0, M1B |
 | B15 | No other process can send on `can0` | **Not met.** Only listen-only prevents it; see [M5 blockers](ARCHITECTURE.md#m5-blockers) | M1B B3 | M1B, M5 |
+| B16 | Home Assistant reaches BlueZ on the host's D-Bus and nothing else | `tests/integration/test_dbus_proxy.py`: `the_filter_passes_bluetooth_and_nothing_else`, `without_the_filter_the_same_calls_get_through`, `the_unit_names_bluez_and_nothing_else`, `no_container_gets_the_host_bus`. Stand-in services on a private bus, not a Pi | M0 section 4, M2 section 9 | M0, M2 |
 | B12 | Upstream frame facts match this coach | None until captures exist | M3 capture | M3 |
 
 ## State

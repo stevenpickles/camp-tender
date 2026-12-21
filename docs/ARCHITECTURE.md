@@ -18,8 +18,9 @@ How to read the evidence labels:
    session (upstream), and designing one is an M5 item.
 
 **Those four protect only against the gateway itself.** Against any other program on the Pi, the CAN controller's
-listen-only mode is the only thing that stops a send. A compromised Home Assistant could probably turn that mode off
-(not tried). Until M5 closes this, treat every Home Assistant integration as trusted code, which is why M0 pins them.
+listen-only mode is the only thing that stops a send. Home Assistant has no way left that we know of to turn that mode
+off: it has no `NET_ADMIN`, and its D-Bus access is filtered to BlueZ. It still runs as root on the host's network, so
+until M5 gives `can0` its own network namespace, install only the integrations M0 pins.
 
 The gateway holds state in memory and serves it from there. Clients never trigger
 BLE or CAN discovery. The factory boards, relays and OCTP wall panel stay wired and
@@ -56,8 +57,9 @@ without `--privileged`. The gateway is Python asyncio.
 
 - The gateway container has no `NET_ADMIN` and no D-Bus socket. It cannot change the CAN mode, so a bug or
   a compromise in it cannot turn listen-only off.
-- The Home Assistant container is a different case. It runs as root with the host's D-Bus socket, which Bluetooth
-  needs. See blocker 3 under ADR-4.
+- The Home Assistant container runs as root and needs BlueZ over D-Bus. It gets a filtered socket that passes only
+  `org.bluez` (`host/camp-tender-dbus-proxy.service`), never the host's own. With the host's socket it could ask
+  systemd to start a root unit, and so turn listen-only off.
 - The cost: it cannot reset the link either. See the limitation under ADR-4.
 - The Pi has no RTC. Safety timing uses the monotonic clock only.
 - Leave the blue USB 3.0 ports empty (2.4 GHz noise). Use Ethernet or 5 GHz Wi-Fi.
@@ -175,7 +177,7 @@ is listen-only.
 | --- | --- | --- | --- |
 | 1 | The MCP2515 retries an unacknowledged frame without limit | Read in the driver source; M1B B8 tests it | See below |
 | 2 | Any process on the Pi's host network can send on `can0`, past the gatekeeper and the lock. That includes Home Assistant | Shown on `vcan0`: a container running as `nobody` with no capabilities sent a frame | A network namespace that only the gateway has |
-| 3 | Home Assistant's D-Bus access can probably start root units on the host, and so change `can0` | From the design. **Not tested** | A filtering proxy that exposes only BlueZ |
+| 3 | Home Assistant's D-Bus access could start root units on the host, and so change `can0` | **Fixed in software**, tested on a private bus with stand-in services. Not yet run on the Pi | M0 section 4 installs it; the M2 soak confirms Bluetooth works through it |
 | 4 | A container restart or reboot clears a latched fault, with nobody involved | Read in the code and Compose file | Decide whether a latch must survive a restart, and add an operator reset |
 | 5 | No session (seed/key) code and no verified encoder | Not written, on purpose | Design from M3 captures |
 | 6 | A node counts as present for 3 s after it was last heard. A change at that address inside the window is unseen until the new node announces itself | By design; tested up to that limit | Measure real announcement timing at M3, then choose the window |
