@@ -249,6 +249,8 @@ uv sync --locked
 uv run --locked camp-tenderctl --help
 ```
 
+Until the first release is tagged, use `--branch dev` in the clone command, and write down the commit you tested.
+
 - [ ] The help text appears. Release and commit (`git rev-parse HEAD`): ____________
 
 Run every tool from that folder:
