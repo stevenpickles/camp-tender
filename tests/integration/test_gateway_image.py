@@ -114,7 +114,12 @@ def gateway(image: str, tmp_path: Path) -> Iterator[str]:
             pytest.fail(f"not healthy:\n{started.stderr}\n{logs.stdout}\n{logs.stderr}")
         yield name
     finally:
+        # Compose also creates a network, and Docker runs out of those after about 30.
+        down = docker(*compose, "down", "--timeout", "0", env=env)
         docker("rm", "-f", name)
+    assert down.returncode == 0, down.stderr
+    left = docker("network", "ls", "--quiet", "--filter", f"name={name}")
+    assert (left.returncode, left.stdout) == (0, ""), "a network was left behind"
 
 
 def test_the_image_starts_locked_down_and_serves_the_api(gateway: str) -> None:
@@ -124,14 +129,22 @@ def test_the_image_starts_locked_down_and_serves_the_api(gateway: str) -> None:
     assert container["Config"]["User"] == "10001:10001"
     assert container["HostConfig"]["ReadonlyRootfs"] is True
     assert container["HostConfig"]["CapDrop"] == ["ALL"]
+    assert container["HostConfig"]["SecurityOpt"] == ["no-new-privileges:true"]
+    assert container["HostConfig"]["Privileged"] is False
+    assert container["HostConfig"]["PidsLimit"] == 128
+    # And these keep the test away from the host: no network, and no shared lock directory.
     assert container["HostConfig"]["NetworkMode"] == "none"
+    mounts = {(mount["Destination"], mount["RW"]) for mount in container["Mounts"]}
+    assert mounts == {("/run/secrets/api_token", False), ("/run/secrets/mqtt_password", False)}
 
     assert get(gateway, "/healthz") == (200, {"status": "ok"})
     assert get(gateway, "/api/v1/snapshot")[0] == 401
-    # The token came from the secret file. With no can0, the gateway stays up and inhibited.
+    # The token came from the secret file.
     status, snapshot = get(gateway, "/api/v1/snapshot", TOKEN)
     assert status == 200
     assert snapshot["commands_inhibited"] is True
+    # The CAN driver did start, as shipped, and a missing can0 did not stop the gateway.
+    assert "no interface named can0" in docker("logs", gateway).stderr
 
 
 def test_the_health_check_fails_when_the_api_does_not_answer(gateway: str) -> None:
