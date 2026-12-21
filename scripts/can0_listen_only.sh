@@ -41,7 +41,6 @@ can = link.get("linkinfo", {}).get("info_data", {})
 found = {
     "ctrlmode": can.get("ctrlmode"),
     "bitrate": can.get("bittiming", {}).get("bitrate"),
-    # Left out of the output by some iproute2 versions when it is 0.
     "restart_ms": can.get("restart_ms"),
     "up": "UP" in link.get("flags", []),
 }
