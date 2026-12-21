@@ -112,9 +112,11 @@ than frame checks.
 
 1. **Allowlist in the gatekeeper.** Default deny. Every write passes `gatekeeper.py`. A bad
    allowlist file stops startup; it is never partly loaded.
-2. **Identity re-verified immediately before each frame.** The full identity (product, device
-   type, function name, instances) must match exactly one node, alone at its address, seen in
-   the last 3 s. A static address is never enough, because addresses can move.
+2. **Identity re-verified immediately before each frame.** The full identity must match exactly one node, alone at
+   its address, seen in the last 3 s. It is made of product ID, product instance, device type, device class, function
+   name, device instance and function instance. A static address is never enough, because addresses can move.
+   Byte 7 of the announcement (capabilities) is **not** compared yet. **Decide at M3:** add it if captures show that it
+   never changes for a node, including across power cycles and while the device operates.
 3. **Exclusive `can0`.** One process holds an OS lock for its whole life. No `can2tcp`, no
    shared sockets. **The lock stops only programs that check it: see blocker 2.**
 4. **Nothing stale leaves the controller.** `restart-ms 0`, a minimal TX queue, flush on error,
@@ -307,7 +309,9 @@ Which test proves which rule: [test_traceability.md](test_traceability.md).
 
 ## Sources
 
-- IDS-CAN notes: "Reverse-engineering the OneControl bus", from a Grand Design coach. It cites
+- All IDS-CAN frame facts: `IDS-CAN.md`, "Reverse-engineering the OneControl bus", and `discover.yaml`, in
+  [andrewcfitz/esphome-onecontrol](https://github.com/andrewcfitz/esphome-onecontrol) at commit
+  `b3dc0b14231d99ba119b275ffcac3d770db00e74`. They come from a Grand Design coach, not this G3250. The notes cite
   [manos/OneControl-RV-C-Protocol](https://github.com/manos/OneControl-RV-C-Protocol) and
   [D-Jeffrey/UnityX-canbus](https://github.com/D-Jeffrey/UnityX-canbus).
 - [phurth/ha-onecontrol](https://github.com/phurth/ha-onecontrol) at v1.0.62

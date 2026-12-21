@@ -12,7 +12,11 @@ Date: ____________  Pi OS and kernel (`uname -a`): ____________  HAT revision: _
   independent vehicle systems.
 - Set the HAT logic voltage jumper to **3.3 V** (Waveshare wiki). The 5 V position can damage the Pi. Check it before
   every first power-up.
-- Make every wiring and jumper change with power off.
+- Make every wiring and jumper change with power off. **The only exceptions are the steps in B1, B4, B7 and B8 that say
+  to plug, unplug or short the CAN pair.** There the timing is the test. This is our own judgment, for this bench only:
+  the pair carries signals and no supply, nothing on it can move, and the supply is current-limited and fused. Keep
+  the ground wire connected, touch only `CAN_H` and `CAN_L`, and leave power, jumpers and the HAT itself alone.
+  **On the coach there is no exception:** the tap goes in and out with the coach bus powered off.
 - Where this page and Waveshare's or Kvaser's documentation disagree, follow theirs and write it down.
 
 What we know, and from where:
@@ -147,9 +151,50 @@ Join all three `CAN_H`, all three `CAN_L`, and the grounds as Kvaser's and Waves
 Run the Leaf from a Windows PC with CanKing 7, or on Linux with mainline `kvaser_usb`. Never install CANlib on that Linux
 host. `tests/hil/kvaser_harness.py` needs its explicit bench flag to transmit.
 
+**To run the Leaf from the Pi, first check that the kernel has the driver:** `modinfo kvaser_usb`. The Raspberry Pi kernel
+configuration builds it in `rpi-6.18.y` but **not in `rpi-6.12.y`** (read from `bcm2711_defconfig` on 2026-12-21). If it is
+missing, use the Windows PC. Use a black USB 2.0 port.
+
+### Normal mode, and back to listen-only
+
+**Both HAT channels must be off the coach before either command below. In normal mode the controller acknowledges frames
+and can transmit.**
+
+can1 up in normal mode:
+
+```
+sudo ip link set can1 down
+sudo ip link set can1 type can bitrate 250000 restart-ms 0 listen-only off loopback off
+sudo ip link set can1 up
+ip -details link show can1
+```
+
+- [ ] It shows `state ERROR-ACTIVE`, `bitrate 250000`, and no `LISTEN-ONLY`.
+
+can0 in normal mode, **only where a step asks for it**. Stop the gateway first:
+
+```
+docker compose --profile can stop camp-tender
+sudo ip link set can0 down
+sudo ip link set can0 type can bitrate 250000 restart-ms 0 listen-only off loopback off
+sudo ip link set can0 up
+```
+
+can0 back to listen-only, straight after that step:
+
+```
+sudo systemctl restart camp-tender-can0
+systemctl is-active camp-tender-can0
+ip -details link show can0
+```
+
+- The restore worked only if the service says `active` and can0 shows `LISTEN-ONLY`. If not: `sudo ip link set can0 down`,
+  unplug can0, and find out why.
+
 ### B0. Host files
 
-None of these has run on a Pi yet, so read what each command prints.
+None of these has run on a Pi yet, so read what each command prints. Run them from the repository folder: do the `git clone`
+in "Command-line tools on the Pi" first.
 
 1. Create the group and the lock file that the gateway and the host tools share, then log in again:
 
@@ -181,6 +226,56 @@ systemctl status camp-tender-can0
 
 - [ ] The service is active. With the placeholder still in place it fails on purpose and leaves can0 down.
 - The installed script is a copy. After any change to `scripts/can0_listen_only.sh`, install it again.
+
+### Command-line tools on the Pi
+
+`camp-tenderctl` and `pytest -m hil` run on the Pi itself, not in the container. They need Python 3.12 or 3.13. `uv` uses the
+system's Python if it fits. Otherwise it downloads its own aarch64 build. (Tried on 2026-12-21 in an emulated aarch64
+Debian 13: uv 0.14.0 fetched Python 3.13.18, and the tools and the normal test suite ran. Not tried on a Pi, and no CAN
+interface was present.)
+
+Do this once, as your normal user, not with `sudo`:
+
+```
+curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
+```
+
+Log in again so that `uv` is found. Then get the release you are qualifying, and install exactly what its lock file names:
+
+```
+git clone --branch vX.Y.Z https://github.com/stevenpickles/camp-tender.git
+cd camp-tender
+uv sync --locked
+uv run --locked camp-tenderctl --help
+```
+
+- [ ] The help text appears. Release and commit (`git rev-parse HEAD`): ____________
+
+Run every tool from that folder:
+
+```
+mkdir -p captures
+uv run --locked camp-tenderctl capture captures/test.log --duration 60
+```
+
+- **Lock.** Your user must be in the `camp-tender` group (B0). `id` must list it, which needs a new login. `sudo` is not needed.
+- **One at a time.** The gateway holds the same lock, so stop it first: `docker compose --profile can stop camp-tender`
+- **Where files go.** To the path you give, which must not exist yet. `captures/` is ignored by git. It is on the SD card, so
+  copy anything you want to keep to another computer.
+- **Exit codes.** 0 is good. 1 means frames were lost or traces differ. 2 means bad input or no bus.
+
+**The three-node test.** This needs the Leaf plugged into the Pi, `can1` in normal mode and `can0` listen-only. `ip link` shows
+which name the Leaf got, here `can2`. It transmits, so nothing may be connected to the coach:
+
+```
+sudo ip link set can2 down
+sudo ip link set can2 type can bitrate 250000 restart-ms 0 listen-only off
+sudo ip link set can2 up
+CAMP_TENDER_HIL_LEAF=can2 CAMP_TENDER_HIL_ACK=bench-only-no-coach-connected uv run --locked pytest -m hil
+```
+
+- [ ] `1 passed`. Skipped or failed is not a pass. This test has never run before, so read any failure carefully.
+      Result: ____________
 
 ### B1. Find the SPI paths and fill in the TODO(M1B) items
 
@@ -229,7 +324,7 @@ sudo ip link set can1 type can bitrate 250000 one-shot on
 ```
 
   Expected: **rejected as not supported**, going by the driver source. Result: ____________
-  Set can1 back: `sudo ip link set can1 type can bitrate 250000 restart-ms 0`, without one-shot.
+  Bring can1 back with the commands in "Normal mode, and back to listen-only".
 
 - Never add `|| true` to a CAN setup command. A hidden failure could leave can0 able to transmit.
 
@@ -238,14 +333,18 @@ sudo ip link set can1 type can bitrate 250000 one-shot on
 **This is the most important test in M1.** A CAN sender needs one other node to acknowledge (ACK) each frame. If can0 is truly silent, a
 sender alone with it gets no ACK.
 
-Send 100 frames from the Leaf in each step, and watch the Leaf's own error counters.
+**The coach must be disconnected from both channels.** Stop the gateway: `docker compose --profile can stop camp-tender`
+
+Send 100 frames from the Leaf in each step, and watch the Leaf's own error counters. For "link down", run
+`sudo ip link set can1 down`. For normal mode and the restore, use the exact commands in
+"Normal mode, and back to listen-only".
 
 | Step | can1 | can0 | Expected at the Leaf | Result |
 | --- | --- | --- | --- | --- |
 | 1. Baseline | Normal | Listen-only | Every frame ACKed; can0 receives all 100 | ☐ |
 | 2. **Silence** | Link **down** | Listen-only | **No ACK.** ACK errors, and the frame keeps repeating | ☐ |
-| 3. Control | Link down | Normal, for this step only | ACKs return | ☐ |
-| 4. Restore | Normal | Listen-only again | Same as step 1 | ☐ |
+| 3. Control | Link down | **Normal**, for this step only | ACKs return | ☐ |
+| 4. Restore | Normal | Listen-only: restart the service, **check that it says so** | Same as step 1 | ☐ |
 
 Step 3 matters. It proves step 2 failed because can0 was silent, not because a wire was loose.
 
@@ -270,15 +369,37 @@ After each event run `ip -details link show can0`. It must say `LISTEN-ONLY`, or
 | Gateway container killed and restarted | 3 | ☐ |
 | CAN host service restarted | 3 | ☐ |
 
-- [ ] Put can0 in normal mode by hand, then start the gateway with its default listen-only setting. **Pass:** the CAN driver stops, the log
-      says why, and `curl -s http://127.0.0.1:8099/healthz` says `degraded`. The process itself keeps running. Then restore
-      listen-only and restart the gateway.
-- [ ] While the gateway runs, try `camp-tenderctl capture` on can0 (see `--help`). **Pass:** it refuses, because the lock is
-      held.
+- [ ] **With the coach disconnected from both channels,** check that the gateway refuses a wrong mode:
+
+```
+docker compose --profile can stop camp-tender
+sudo ip link set can0 down
+sudo ip link set can0 type can bitrate 250000 restart-ms 0 listen-only off loopback off
+sudo ip link set can0 up
+docker compose --profile can up -d camp-tender
+docker logs --tail 20 camp-tender
+curl -s http://127.0.0.1:8099/healthz
+```
+
+  **Pass:** the log says why the CAN driver stopped, and health says `degraded`. The process itself keeps running.
+
+  Restore, and check that listen-only is back:
+
+```
+docker compose --profile can stop camp-tender
+sudo systemctl restart camp-tender-can0
+ip -details link show can0
+docker compose --profile can up -d camp-tender
+curl -s http://127.0.0.1:8099/healthz
+```
+
+- [ ] can0 shows `LISTEN-ONLY`, and health says `ok`.
+- [ ] While the gateway runs: `uv run --locked camp-tenderctl capture captures/lock.log --count 1`. **Pass:** it refuses with exit
+      code 2, because the lock is held.
 
 ### B5. 100,000 frames
 
-**First, the script.** It checks both directions and compares every frame. Stop the gateway and unplug the Leaf. can0
+**First, the script.** It checks both directions and compares every frame. Stop the gateway. Power off, unplug the Leaf, power on. can0
 leaves listen-only and transmits while it runs, so **nothing but can0 and can1 may be on the bus**.
 
 ```
@@ -287,11 +408,26 @@ sudo scripts/bench_can_loopback.sh --bench-not-connected-to-the-coach
 
 - [ ] It ends with `PASS`, and `ip -details link show can0` shows `LISTEN-ONLY` again.
 
-**Then, with the Leaf as witness.** can1 sends, can0 listens, the Leaf in normal mode ACKs and records.
+**Then, with the Leaf as witness.** can1 sends, can0 listens, the Leaf in normal mode ACKs and records. Power off, connect the
+Leaf, power on.
+
+The script leaves **can1 down**. Bring it back in normal mode:
+
+```
+sudo ip link set can1 down
+sudo ip link set can1 type can bitrate 250000 restart-ms 0 listen-only off loopback off
+sudo ip link set can1 up
+ip -details link show can1
+```
+
+Record in one terminal and send from another. `-p 10` makes `cangen` wait when the queue is full instead of giving up:
 
 ```
 candump -l can0
-cangen can1 -g 1 -I i -L 8 -D i -n 100000
+```
+
+```
+cangen can1 -g 1 -p 10 -I i -L 8 -D i -n 100000
 ```
 
 - [ ] Allow a few minutes. Then count, and check the counters:
@@ -309,7 +445,8 @@ ip -details -statistics link show can0
 | can0 RX overruns | |
 | can0 errors | |
 
-- [ ] **Pass:** 100000 on both, no overruns, no errors. Compare the traces with `camp-tenderctl trace-compare` (see `--help`).
+- [ ] **Pass:** 100000 on both, no overruns, no errors. Compare the traces with
+      `uv run --locked camp-tenderctl trace-compare <leaf trace> <candump log>` (see `--help` for the format).
 
 **Fail:** a few missing frames usually means overruns. Check the SPI speed and CPU load, fix, and repeat the whole count.
 
@@ -317,7 +454,16 @@ ip -details -statistics link show can0
 
 The MCP2515 has only two receive buffers, so overruns are possible. They must never be silent.
 
-- [ ] Run the gateway on can0 and follow `docker logs -f camp-tender`. Run `stress-ng --cpu 4` and send flat out: `cangen can1 -g 0 -I i -L 8 -D i -n 200000`
+- [ ] Run the gateway on can0 and follow `docker logs -f camp-tender`. can1 is in normal mode, and the Leaf is
+      connected in normal mode to acknowledge. Run `stress-ng --cpu 4`, and send flat out:
+
+```
+cangen can1 -g 0 -p 10 -I i -L 8 -D i -n 200000
+echo "exit code $?"
+```
+
+- [ ] `cangen` ended with exit code 0. Without `-p` it stops at the first full queue (`ENOBUFS`), after only a few frames, and the
+      test proves nothing. `-p 10` waits up to 10 ms for room and sends the same frame again. (Read in the can-utils source.)
 
 | | Count |
 | --- | --- |
@@ -339,7 +485,8 @@ The MCP2515 has only two receive buffers, so overruns are possible. They must ne
 
 - [ ] can1 reports `BUS-OFF`.
 - [ ] After the short is removed, can1 **stays** off for 5 min. Nothing appears at the Leaf.
-- [ ] can1 returns only after `sudo ip link set can1 down` and then `up`.
+- [ ] can1 returns only after `sudo ip link set can1 down` and then `up`. (`cangen` stopping with an error during the short is
+      expected.)
 - [ ] No old frame appears after recovery.
 - [ ] can0 never transmitted. What the gateway logged: ____________
 - [ ] If can0 itself stopped, the snapshot shows `commands_inhibited: true` with a reason. `/healthz` may still say `ok`: it
@@ -361,7 +508,7 @@ Setup: can1 normal. can0 listen-only, so it never ACKs. **Leaf unplugged from th
 
 **Part 2, test the abort**
 
-1. Unplug the Leaf. Bring can1 down and up. Send three different frames.
+1. Unplug the Leaf. `sudo ip link set can1 down`, then `sudo ip link set can1 up`. Send three different frames.
 2. `sudo ip link set can1 down`
 3. Plug the Leaf in. Wait 1 min. `sudo ip link set can1 up`. Wait 1 min.
 
@@ -375,7 +522,8 @@ Setup: can1 normal. can0 listen-only, so it never ACKs. **Leaf unplugged from th
 
 ### After M1B
 
-- [ ] can0 back to listen-only. can1 down.
+- [ ] `sudo ip link set can1 down`. Then `sudo systemctl restart camp-tender-can0`, and
+      `ip -details link show can0` shows `LISTEN-ONLY`.
 - [ ] Leaf unplugged from the bench bus.
 - [ ] **Both 120 ohm jumpers OFF.** Measured across can0, power off: ______ ohm (must not be near 120)
 
