@@ -6,12 +6,13 @@
 # Images are pinned by tag and multi-arch index digest: change both together.
 # No service is privileged or has NET_ADMIN, so the gateway cannot take can0 out of
 # listen-only mode. host/camp-tender-can0.service sets that mode, and in M0 it is
-# the only thing that stops a frame being sent. Home Assistant is the weak point:
+# the only thing that stops a frame being sent. Home Assistant runs as root and loads
+# community integrations, so it gets as little as Bluetooth allows:
 #
-#   - It runs as root with the host's D-Bus socket. A read-only mount does not stop
-#     writes to a socket, so code in that container, community integrations
-#     included, can probably start root units on the host and change can0.
-#     TODO(M5): give it a filtering D-Bus proxy that exposes only org.bluez.
+#   - Its D-Bus socket is host/camp-tender-dbus-proxy.service, where it can
+#     call only BlueZ. Never mount the host's /run/dbus: with it, code in that container could
+#     start root units on the host and change can0. A read-only mount does not help,
+#     because it does not stop writes to a socket.
 #   - It shares the host's network, and sending on can0 needs no capability. If can0
 #     left listen-only, it could send without the gatekeeper or the can0 lock.
 #     TODO(M5): before can0 leaves listen-only, move it to a network namespace that
@@ -35,7 +36,7 @@ services:
     container_name: homeassistant
     restart: unless-stopped
     # Needed for discovery and the Companion app. Bluetooth goes through the
-    # host's BlueZ over the D-Bus socket below, not through the network.
+    # host's BlueZ over the filtered D-Bus socket below, not through the network.
     network_mode: host
     cap_drop: [ALL]
     # What the image's own init needs to run as root over its files. Home
@@ -60,7 +61,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
-        source: /run/dbus
+        source: /run/camp-tender-dbus
         target: /run/dbus
         read_only: true
         bind: {create_host_path: false}

@@ -168,6 +168,9 @@ Start: ____________  End: ____________
 | | | | ☐ |
 | | | | ☐ |
 
+- [ ] Bluetooth recovers through the D-Bus filter. Once, during the soak, run
+      `sudo systemctl restart camp-tender-dbus-proxy` and time how long both integrations take to come back: ______.
+      If they do not, restart Home Assistant and write it down: ____________
 - [ ] OCTP worked normally all through the soak. Notes: ____________
 - [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
 

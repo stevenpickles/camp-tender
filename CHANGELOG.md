@@ -12,3 +12,8 @@ Notable changes to camp-tender. The format follows
   listen-only IDS-CAN driver, read-only Victron GX driver, REST and WebSocket
   API, telemetry-only MQTT, Compose stack, host units, bench scripts, tests and
   runbooks. No hardware has been validated yet.
+
+### Security
+
+- Home Assistant can call only BlueZ on the host's D-Bus, through a filtering proxy,
+  so it cannot ask systemd to take `can0` out of listen-only.

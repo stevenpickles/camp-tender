@@ -77,6 +77,44 @@ gh api repos/john-k-mcdowell/My-Hughes-Power-Watchdog/commits/v0.14.0 --jq .sha
 
 ## 4. Install
 
+Do this first, before the first `docker compose up`. Home Assistant gets Bluetooth through a filter that hides the
+rest of the Pi's D-Bus, because the full bus would let an integration start root services on the Pi:
+
+```
+sudo apt install xdg-dbus-proxy
+sudo install -m 0644 host/camp-tender-dbus-proxy.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now camp-tender-dbus-proxy
+systemctl is-active camp-tender-dbus-proxy
+```
+
+- [ ] The last command prints `active`. If the filter is not installed, Home Assistant refuses to start with
+      "bind source path does not exist". **Never fix that by mounting `/run/dbus`.** Result: ____________
+
+After Home Assistant is up, check the filter from inside its container:
+
+```
+docker exec homeassistant python3 -c '
+import asyncio
+from dbus_fast import BusType, Message
+from dbus_fast.aio import MessageBus
+async def main():
+    bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+    for name in ("org.bluez", "org.freedesktop.systemd1"):
+        reply = await bus.call(Message(destination=name, path="/", member="Ping",
+            interface="org.freedesktop.DBus.Peer"))
+        print(name, reply.message_type.name)
+asyncio.run(main())'
+```
+
+- [ ] **Pass:** `org.bluez METHOD_RETURN` and `org.freedesktop.systemd1 ERROR`. If systemd answers, stop: the filter
+      is not in use. Result: ____________
+      (On Debian 12, `busctl` cannot connect through the filter even when it works. Use the check above.)
+- [ ] Nobody is logged in on the Pi's own screen automatically: `systemctl cat getty@tty1 | grep -i autologin` prints
+      nothing. A paired Bluetooth keyboard could otherwise type there. If it prints anything, run
+      `sudo raspi-config nonint do_boot_behaviour B1` (console, login required) and check again. Result: ____________
+- [ ] `sudo ss -xlp | grep '@'` prints nothing. The container can reach anything listed, so find out what each entry
+      is before going on. Result: ____________
+
 - [ ] **First start: finish Home Assistant onboarding straight away.** Port 8123 is open to the whole coach network,
       and whoever completes onboarding first owns the system.
 

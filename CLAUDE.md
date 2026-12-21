@@ -64,7 +64,8 @@ uv run pytest
   on the full `dev...HEAD` diff with a Fable agent, fix or answer every finding,
   have the fixes re-reviewed, then open the PR and summarize the review in it.
 - Opening the PR is not permission to merge it. Merge only when asked, and only
-  after every check has passed.
+  after every check has passed. Then delete the feature branch, locally and on
+  the remote.
 - Releases are cut on `release/vX.Y.Z` from `dev`, merged into `main` by PR,
   tagged `vX.Y.Z` on `main`, then merged back into `dev` by PR with the next
   version bump. Semantic Versioning. See `docs/RELEASING.md`.
