@@ -193,7 +193,7 @@ Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them
 | Awning states | | | ☐ |
 | Generator state | | | ☐ |
 
-The Watchdog's IDs (shore voltage and current, error code, Neutral Detection) are recorded at M4, in M0 section 10d.
+The Watchdog's IDs (shore voltage and current, error code, Neutral Detection) are filled in at M4, in M0 section 10d.
 Leave them out here: they do not exist yet.
 
 Write down each **disabled** writable entity too, in the M0 checklist tables.

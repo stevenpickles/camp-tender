@@ -272,8 +272,8 @@ Read from the source at v0.14.0 and v0.13.0, which behave the same. No entity se
 - [ ] If the pin is newer than v0.14.0, check the table in 10c and the audit's `WATCHDOG_WRITES` against its
       source too. The audit fails on entities it does not know, but a renamed one may not be in the table.
 - [ ] Clock in the Hughes app before installing: ____________ After the first connection: ____________
-- [ ] After the first connection, repeat 5d: EPO and neutral protection are still **ON**. How checked: ____________
 - [ ] Back up (section 2), then install and check the files as in section 4.
+- [ ] After the first connection, repeat 5d: EPO and neutral protection are still **ON**. How checked: ____________
 - [ ] Turn off **Enable newly added entities** for the integration, as in 5a.
 - [ ] Disable every writable entity in the table below, straight away.
 - [ ] Run the audit **without** `--only`, then the rest of section 6.
