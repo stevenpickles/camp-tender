@@ -1,0 +1,279 @@
+"""Architecture rules checked by reading the source, not by running it.
+
+Each rule takes text and returns violations, so tests can also feed it a bad sample and
+prove that it would notice.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections.abc import Iterator
+from typing import Any
+
+import yaml
+
+CAN_DRIVER = "drivers/ids_can.py"
+GX_DRIVER = "drivers/victron_gx.py"
+MQTT_MODULES = {"mqtt_pub.py", GX_DRIVER, "main.py"}
+
+SEND_CALLS = {"send", "send_periodic", "sendall", "sendmsg", "sendto"}
+BLE_MODULES = {"bleak", "bless", "bluepy", "bluetooth", "dbus", "dbus_fast", "gatt", "pygatt"}
+WALL_CLOCK = {
+    ("time", "time"),
+    ("time", "time_ns"),
+    ("time", "localtime"),
+    ("time", "gmtime"),
+    ("datetime", "now"),
+    ("datetime", "utcnow"),
+    ("datetime", "today"),
+    ("date", "today"),
+}
+
+
+def _calls(tree: ast.AST) -> Iterator[tuple[ast.Call, str, str]]:
+    """Every ``receiver.name(...)`` call, with the last part of the receiver."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            yield node, ast.unparse(node.func.value).split(".")[-1], node.func.attr
+
+
+def _imports(tree: ast.AST) -> Iterator[tuple[int, str]]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield node.lineno, alias.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            yield node.lineno, node.module.split(".")[0]
+
+
+def bus_sends(name: str, source: str) -> list[str]:
+    """Only the IDS-CAN driver may put anything on a bus or a raw socket."""
+    if name == CAN_DRIVER:
+        return []
+    return [
+        f"{name}:{node.lineno} calls .{attr}()"
+        for node, _, attr in _calls(ast.parse(source))
+        if attr in SEND_CALLS
+    ]
+
+
+def unredeemed_sends(source: str) -> list[str]:
+    """In the CAN driver, a function that sends must redeem first.
+
+    The adapter method that implements ``CanBus.send`` is exempt: it is what gets called. So is
+    a socket named ``netlink`` in a function that opens AF_NETLINK and no CAN socket: that asks
+    the kernel about the link and cannot reach the bus.
+    """
+    found = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if function.name in SEND_CALLS:
+            continue
+        text = ast.unparse(function)
+        asks_kernel = "AF_NETLINK" in text and not re.search(r"[AP]F_CAN|can\.", text)
+        calls = [
+            (node.lineno, attr)
+            for node, receiver, attr in _calls(function)
+            if not (asks_kernel and receiver == "netlink")
+        ]
+        for line, attr in calls:
+            if attr in SEND_CALLS and not any(a == "redeem" and at <= line for at, a in calls):
+                found.append(f"{function.name}:{line} sends without redeeming")
+    return found
+
+
+def can_openers(name: str, source: str) -> list[str]:
+    """One place opens the CAN interface, so one place holds the lock."""
+    if name == CAN_DRIVER:
+        return []
+    return [
+        f"{name}:{node.lineno} opens a bus with {receiver}.{attr}()"
+        for node, receiver, attr in _calls(ast.parse(source))
+        if (receiver, attr) in {("can", "Bus"), ("can", "ThreadSafeBus"), ("socket", "socket")}
+        or attr == "SocketcanBus"
+    ]
+
+
+def retained_publishes(name: str, source: str) -> list[str]:
+    """``retain`` may only ever be the literal False, in a call or in an options dict.
+
+    Handing a received message's own flag to a handler is reading, not publishing.
+    """
+    values: list[ast.expr] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            called = node.func.attr if isinstance(node.func, ast.Attribute) else ""
+            values += [
+                keyword.value
+                for keyword in node.keywords
+                if keyword.arg == "retain" and called != "handle_message"
+            ]
+        elif isinstance(node, ast.Dict):
+            values += [
+                item
+                for key, item in zip(node.keys, node.values, strict=True)
+                if isinstance(key, ast.Constant) and key.value == "retain"
+            ]
+    return [
+        f"{name}:{value.lineno} retain={ast.unparse(value)}"
+        for value in values
+        if not (isinstance(value, ast.Constant) and value.value is False)
+    ]
+
+
+def subscriptions(name: str, source: str) -> list[str]:
+    """Only the GX driver may subscribe to MQTT. The in-process store feed is not MQTT."""
+    if name == GX_DRIVER:
+        return []
+    tree = ast.parse(source)
+    found = [
+        f"{name}:{node.lineno} subscribes through {receiver}"
+        for node, receiver, attr in _calls(tree)
+        if attr in {"subscribe", "message_callback_add"} and receiver.lstrip("_") != "store"
+    ]
+    if name not in MQTT_MODULES:
+        found += [
+            f"{name}:{line} imports {module}"
+            for line, module in _imports(tree)
+            if module in {"aiomqtt", "paho"}
+        ]
+    return found
+
+
+def command_topics(name: str, source: str) -> list[str]:
+    """No discovery payload or topic may offer Home Assistant something to command."""
+    return [
+        f"{name}:{node.lineno} mentions {node.value!r}"
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and re.search(r"(^|_)(command_topic|cmd_t)$|/(set|command|cmd)$", node.value)
+    ]
+
+
+def wall_clock(name: str, source: str) -> list[str]:
+    tree = ast.parse(source)
+    found = [
+        f"{name}:{node.lineno} reads {ast.unparse(node)}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and (ast.unparse(node.value).split(".")[-1], node.attr) in WALL_CLOCK
+    ]
+    found += [
+        f"{name}:{node.lineno} imports time.{alias.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "time"
+        for alias in node.names
+        if ("time", alias.name) in WALL_CLOCK
+    ]
+    return found
+
+
+def ble_imports(name: str, source: str) -> list[str]:
+    return [
+        f"{name}:{line} imports {module}"
+        for line, module in _imports(ast.parse(source))
+        if module in BLE_MODULES
+    ]
+
+
+def zero_defaults(name: str, source: str) -> list[str]:
+    """``reading or 0`` and ``data.get(key, 0)`` turn a missing sensor into a real zero."""
+
+    def zero(node: ast.expr) -> bool:
+        return (
+            isinstance(node, ast.Constant) and type(node.value) in (int, float) and not node.value
+        )
+
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        or_zero = (
+            isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and zero(node.values[-1])
+        )
+        get_zero = (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and len(node.args) == 2
+            and zero(node.args[1])
+        )
+        if or_zero or get_zero:
+            found.append(f"{name}: {ast.unparse(node)}")
+    return found
+
+
+def compose_problems(text: str) -> list[str]:
+    document: dict[str, Any] = yaml.safe_load(text)
+    found = []
+    for name, service in document["services"].items():
+        if "privileged" in service:
+            found.append(f"{name}: privileged")
+        capabilities = {str(cap).upper().removeprefix("CAP_") for cap in service.get("cap_add", [])}
+        for cap in sorted(capabilities & {"ALL", "NET_ADMIN", "NET_RAW", "SYS_ADMIN"}):
+            found.append(f"{name}: cap_add {cap}")
+        image = str(service.get("image", ""))
+        if "build" not in service:
+            tag = image.partition("@")[0].rpartition("/")[2].partition(":")[2]
+            if not re.search(r"\d", tag):
+                found.append(f"{name}: image {image!r} is not pinned to a version")
+            if "@sha256:" not in image:
+                found.append(f"{name}: image {image!r} has no digest")
+        environment = service.get("environment") or {}
+        if isinstance(environment, list):
+            environment = dict(str(item).partition("=")[::2] for item in environment)
+        for key, value in environment.items():
+            if re.search(r"(TOKEN|PASSWORD|SECRET)$", str(key)) and value:
+                found.append(f"{name}: {key} has a value in the file")
+    return found
+
+
+def active_lines(text: str) -> list[str]:
+    """Lines of a unit file or shell script, with comments dropped and continuations joined."""
+    uncommented = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in text.splitlines())
+    joined = re.sub(r"\\\n\s*", " ", uncommented)
+    return [line.strip() for line in joined.splitlines() if line.strip()]
+
+
+def one_shot(name: str, text: str) -> list[str]:
+    """The mainline mcp251x driver rejects one-shot, so asking for it stops the link coming up."""
+    return [
+        f"{name}: {line}"
+        for line in active_lines(text)
+        if re.search(r"\bone-shot\s+[\"']?on\b", line)
+    ]
+
+
+def can_service_problems(unit: str, script: str) -> list[str]:
+    """The can0 unit runs a script. Between them they must set the safe mode or fail."""
+    found = []
+    starts = [line for line in active_lines(unit) if line.startswith("ExecStart=")]
+    if starts != ["ExecStart=/usr/local/sbin/camp-tender-can0"]:
+        # A leading "-" would make systemd ignore the failure.
+        found.append(f"unexpected {starts}")
+    if re.search(r"^(SuccessExitStatus|Restart)=", "\n".join(active_lines(unit)), re.MULTILINE):
+        found.append("the unit hides or retries a failure")
+
+    lines = active_lines(script)
+    constants = dict(re.findall(r"^readonly (\w+)=(\w+)$", "\n".join(lines), re.MULTILINE))
+    lines = [re.sub(r'"?\$(\w+)"?', lambda m: constants.get(m[1], m[0]), line) for line in lines]
+    if not any(re.match(r"set -\w*e", line) for line in lines):
+        found.append("the script goes on after an error")
+    links = [line for line in lines if re.search(r"(^|/)ip link set\b", line)]
+    configured = [line for line in links if re.search(r"\btype\s+can\b", line)]
+    if not configured:
+        found.append("no `ip link set ... type can` configuration")
+    for wanted in (r"\bbitrate 250000\b", r"\blisten-only on\b", r"\brestart-ms 0\b"):
+        if not all(re.search(wanted, line) for line in configured):
+            found.append(f"missing {wanted}")
+    # `fail` prints, takes the link down and exits 1. Any other fallback carries on.
+    found += [
+        f"failure is masked: {line}"
+        for line in links
+        if re.search(r"\|\|(?! fail )|;\s*(true|exit 0)", line)
+    ]
+    body = re.search(r"^fail\(\) \{\n(.*?)^\}", script, re.MULTILINE | re.DOTALL)
+    if body is None or active_lines(body[1])[-1] != "exit 1":
+        found.append("fail() does not end in a non-zero exit")
+    return found
