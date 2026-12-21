@@ -172,9 +172,9 @@ Start: ____________  End: ____________
 
 - [ ] Bluetooth recovers through the D-Bus filter. Once, during the soak, run
       `sudo systemctl restart camp-tender-dbus-proxy` and time how long the integration takes to come back: ______.
-      If they do not, restart Home Assistant and write it down: ____________
+      If it does not, restart Home Assistant and write it down: ____________
 - [ ] OCTP worked normally all through the soak. Notes: ____________
-- [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
+- [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py --only ha_onecontrol`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
 
 ## 10. Entity IDs
 
@@ -192,12 +192,9 @@ Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them
 | Slide states | | | ☐ |
 | Awning states | | | ☐ |
 | Generator state | | | ☐ |
-| Shore L1 voltage | | | ☐ |
-| Shore L1 current | | | ☐ |
-| Shore L2 voltage | | | ☐ |
-| Shore L2 current | | | ☐ |
-| Shore error code | | | ☐ |
-| Neutral Detection (sensor) | | | ☐ |
+
+The Watchdog's IDs (shore voltage and current, error code, Neutral Detection) are recorded at M4, in M0 section 10d.
+Leave them out here: they do not exist yet.
 
 Write down each **disabled** writable entity too, in the M0 checklist tables.
 

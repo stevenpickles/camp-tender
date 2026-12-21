@@ -138,6 +138,7 @@ Do this straight after setup, in one sitting. Entities are live until you disabl
 
 - [ ] OneControl: **Settings > Devices & services > OneControl > three dots > System options**. Turn OFF
       **Enable newly added entities**.
+
 From now on new sensors also arrive disabled. Enable the ones you want one at a time.
 
 ### 5b. Keep OneControl cover control off
@@ -208,10 +209,11 @@ Without `--only`, the audit also requires the Watchdog integration and fails unt
 
 Result: ____________  Date: ____________
 
-## 7. Entity IDs and recorder
+## 7. Entity IDs
 
-Nothing to do until the Watchdog is added: see section 10. `configuration.yaml` already keeps its raw entities out
-of the recorder, and the dashboard's shore power cards show as unavailable, with the "STALE" warning, until then.
+The recorder needs nothing until the Watchdog is added: see section 10d. `configuration.yaml` already keeps its raw
+entities out of the recorder. Until then the dashboard's shore power entities show "Entity not found", and the
+"STALE" warning stays on. Both are expected.
 
 - [ ] The `todo_m2_onecontrol_` names in `configuration.yaml` and `dashboards/camp-tender.yaml` are replaced with the
       real IDs (`sudo python3 scripts/ha_entity_audit.py --only ha_onecontrol --list` prints them).
@@ -267,7 +269,10 @@ Read from the source at v0.14.0 and v0.13.0, which behave the same. No entity se
       `coordinator.py`. On 2026-12-21 that was `v0.14.0`, commit `e2f78ef3d83c1805ebd98e0aed02a78d97e1f457`
       (an annotated tag: `gh api repos/john-k-mcdowell/My-Hughes-Power-Watchdog/commits/<tag> --jq .sha`
       follows it to the commit). Folder: `custom_components/hughes_power_watchdog`.
+- [ ] If the pin is newer than v0.14.0, check the table in 10c and the audit's `WATCHDOG_WRITES` against its
+      source too. The audit fails on entities it does not know, but a renamed one may not be in the table.
 - [ ] Clock in the Hughes app before installing: ____________ After the first connection: ____________
+- [ ] After the first connection, repeat 5d: EPO and neutral protection are still **ON**. How checked: ____________
 - [ ] Back up (section 2), then install and check the files as in section 4.
 - [ ] Turn off **Enable newly added entities** for the integration, as in 5a.
 - [ ] Disable every writable entity in the table below, straight away.
@@ -327,6 +332,7 @@ an SD card.
 ## Sign-off
 
 - [ ] Sections 1 to 9 pass. Name: ____________  Date: ____________
+- [ ] At M4: section 10 passes. Name: ____________  Date: ____________
 
 Open problems: ________________________________________________
 

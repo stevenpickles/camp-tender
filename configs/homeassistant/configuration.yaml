@@ -1,8 +1,9 @@
 # Home Assistant configuration, mounted read-only by docker-compose.yml.
 # After editing: docker compose restart homeassistant
 #
-# UNVERIFIED_UNTIL_M2: every `todo_m2_...` entity ID and every watchdog glob
-# below is a placeholder. Home Assistant builds entity IDs from the device name,
+# UNVERIFIED_UNTIL_M2: every `todo_m2_onecontrol_...` entity ID below is a
+# placeholder. UNVERIFIED_UNTIL_M4: so are every `todo_m2_watchdog_...` ID and
+# every watchdog glob. Home Assistant builds entity IDs from the device name,
 # which is only known once a device is paired. TODO(M2): list the real
 # OneControl IDs with `sudo python3 scripts/ha_entity_audit.py --list`, then
 # replace them here and in dashboards/camp-tender.yaml. TODO(M4): the same for
@@ -43,8 +44,9 @@ homeassistant:
 # live values as well, and make stale data harder to notice.
 #
 # A glob that matches nothing is not an error, it just lets the database grow.
-# TODO(M2): check that the raw entities show no history, and that
-# data/homeassistant/home-assistant_v2.db grows by a few MB a day at most.
+# TODO(M4): once the Watchdog is added, check that its raw entities show no
+# history, and that data/homeassistant/home-assistant_v2.db grows by a few MB
+# a day at most (docs/M0_safety_checklist.md, section 10d).
 recorder:
   purge_keep_days: 14
   # Fewer, larger writes for the SD card. A power cut loses up to this many
