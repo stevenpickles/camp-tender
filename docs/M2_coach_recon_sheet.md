@@ -169,7 +169,7 @@ Start: ____________  End: ____________
 | | | | ☐ |
 
 - [ ] OCTP worked normally all through the soak. Notes: ____________
-- [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py`
+- [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
 
 ## 10. Entity IDs
 
