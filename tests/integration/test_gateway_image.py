@@ -114,9 +114,10 @@ def gateway(image: str, tmp_path: Path) -> Iterator[str]:
             pytest.fail(f"not healthy:\n{started.stderr}\n{logs.stdout}\n{logs.stderr}")
         yield name
     finally:
-        # Compose also creates a network, and Docker runs out of those after about 30.
-        down = docker(*compose, "down", "--timeout", "0", env=env)
+        # First, so that the container is gone even if Compose hangs.
         docker("rm", "-f", name)
+        # Compose also creates a network, and Docker runs out of those after about 30.
+        down = docker(*compose, "down", env=env)
     assert down.returncode == 0, down.stderr
     left = docker("network", "ls", "--quiet", "--filter", f"name={name}")
     assert (left.returncode, left.stdout) == (0, ""), "a network was left behind"
