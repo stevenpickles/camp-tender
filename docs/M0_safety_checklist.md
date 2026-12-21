@@ -110,8 +110,9 @@ asyncio.run(main())'
       is not in use. Result: ____________
       (On Debian 12, `busctl` cannot connect through the filter even when it works. Use the check above.)
 - [ ] Nobody is logged in on the Pi's own screen automatically: `systemctl cat getty@tty1 | grep -i autologin` prints
-      nothing. A paired Bluetooth keyboard could otherwise type there. Result: ____________
-- [ ] `sudo ss -xl | grep '@'` prints nothing. The container can reach anything listed, so find out what each entry
+      nothing. A paired Bluetooth keyboard could otherwise type there. If it prints anything, run
+      `sudo raspi-config nonint do_boot_behaviour B1` (console, login required) and check again. Result: ____________
+- [ ] `sudo ss -xlp | grep '@'` prints nothing. The container can reach anything listed, so find out what each entry
       is before going on. Result: ____________
 
 - [ ] **First start: finish Home Assistant onboarding straight away.** Port 8123 is open to the whole coach network,
