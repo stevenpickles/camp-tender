@@ -1,4 +1,4 @@
-# Gives Home Assistant the host's Bluetooth service, and nothing else on the D-Bus.
+# Lets Home Assistant call the host's Bluetooth service, and no other, over D-Bus.
 #
 #   sudo apt install xdg-dbus-proxy
 #   sudo install -m 0644 host/camp-tender-dbus-proxy.service /etc/systemd/system/
@@ -6,7 +6,8 @@
 #
 # Home Assistant runs as root. With the host's own D-Bus socket it could ask systemd
 # to start a root unit, and that could take can0 out of listen-only. --filter hides
-# every service except the ones named here, so do not add another --talk.
+# every service except the ones named here, so do not add another --talk. It does not
+# stop broadcast signals: see blocker 3 in docs/ARCHITECTURE.md.
 
 [Unit]
 Description=camp-tender D-Bus filter (BlueZ only)

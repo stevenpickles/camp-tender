@@ -108,6 +108,11 @@ asyncio.run(main())'
 
 - [ ] **Pass:** `org.bluez METHOD_RETURN` and `org.freedesktop.systemd1 ERROR`. If systemd answers, stop: the filter
       is not in use. Result: ____________
+      (On Debian 12, `busctl` cannot connect through the filter even when it works. Use the check above.)
+- [ ] Nobody is logged in on the Pi's own screen automatically: `systemctl cat getty@tty1 | grep -i autologin` prints
+      nothing. A paired Bluetooth keyboard could otherwise type there. Result: ____________
+- [ ] `sudo ss -xl | grep '@'` prints nothing. The container can reach anything listed, so find out what each entry
+      is before going on. Result: ____________
 
 - [ ] **First start: finish Home Assistant onboarding straight away.** Port 8123 is open to the whole coach network,
       and whoever completes onboarding first owns the system.

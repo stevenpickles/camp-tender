@@ -15,7 +15,7 @@ REQUIRE_VCAN = "CAMP_TENDER_REQUIRE_VCAN"
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "docker: starts a real mosquitto container; opt-in")
+    config.addinivalue_line("markers", "docker: starts real containers; opt-in")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

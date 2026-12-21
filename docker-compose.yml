@@ -9,8 +9,8 @@
 # the only thing that stops a frame being sent. Home Assistant runs as root and loads
 # community integrations, so it gets as little as Bluetooth allows:
 #
-#   - Its D-Bus socket is host/camp-tender-dbus-proxy.service, which passes only
-#     BlueZ. Never mount the host's /run/dbus: with it, code in that container could
+#   - Its D-Bus socket is host/camp-tender-dbus-proxy.service, where it can
+#     call only BlueZ. Never mount the host's /run/dbus: with it, code in that container could
 #     start root units on the host and change can0. A read-only mount does not help,
 #     because it does not stop writes to a socket.
 #   - It shares the host's network, and sending on can0 needs no capability. If can0

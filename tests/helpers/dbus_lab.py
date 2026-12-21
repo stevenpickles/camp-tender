@@ -152,6 +152,13 @@ async def probe(socket: Path, systemd: Systemd, systemd_unique: str) -> dict[str
     await ask(outsider, BLUEZ, "Emit")
     # Signals keep their order, so this reply also means every earlier signal has arrived.
     await ask(bus, BLUEZ, "Ping")
+    heard: list[str] = []
+    outsider.add_message_handler(lambda m: heard.append(m.member))
+    await ask(outsider, DBUS, "AddMatch", "s", "type='signal'")
+    await bus.send(Message.new_signal("/any", "org.example.Any", "Broadcast"))
+    await ask(bus, BLUEZ, "Ping")
+    await ask(outsider, BLUEZ, "Ping")
+    result["broadcast_reaches_others"] = "Broadcast" in heard
     result["signals"] = sorted(s for s in signals if s.startswith("From"))
     monitoring = (DBUS[0], DBUS[1], "org.freedesktop.DBus.Monitoring")
     result["monitor_the_bus"] = await allowed(bus, monitoring, "BecomeMonitor", "asu", [], 0)

@@ -15,5 +15,5 @@ Notable changes to camp-tender. The format follows
 
 ### Security
 
-- Home Assistant reaches only BlueZ on the host's D-Bus, through a filtering proxy,
-  so it cannot use systemd to take `can0` out of listen-only.
+- Home Assistant can call only BlueZ on the host's D-Bus, through a filtering proxy,
+  so it cannot ask systemd to take `can0` out of listen-only.

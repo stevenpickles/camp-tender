@@ -19,7 +19,7 @@ How to read the evidence labels:
 
 **Those four protect only against the gateway itself.** Against any other program on the Pi, the CAN controller's
 listen-only mode is the only thing that stops a send. Home Assistant has no way left that we know of to turn that mode
-off: it has no `NET_ADMIN`, and its D-Bus access is filtered to BlueZ. It still runs as root on the host's network, so
+off: it has no `NET_ADMIN`, and over D-Bus it can call only BlueZ (see blocker 3 for what that leaves). It still runs as root on the host's network, so
 until M5 gives `can0` its own network namespace, install only the integrations M0 pins.
 
 The gateway holds state in memory and serves it from there. Clients never trigger
@@ -57,8 +57,8 @@ without `--privileged`. The gateway is Python asyncio.
 
 - The gateway container has no `NET_ADMIN` and no D-Bus socket. It cannot change the CAN mode, so a bug or
   a compromise in it cannot turn listen-only off.
-- The Home Assistant container runs as root and needs BlueZ over D-Bus. It gets a filtered socket that passes only
-  `org.bluez` (`host/camp-tender-dbus-proxy.service`), never the host's own. With the host's socket it could ask
+- The Home Assistant container runs as root and needs BlueZ over D-Bus. It gets a filtered socket on which it can
+  call only `org.bluez` (`host/camp-tender-dbus-proxy.service`), never the host's own. With the host's socket it could ask
   systemd to start a root unit, and so turn listen-only off.
 - The cost: it cannot reset the link either. See the limitation under ADR-4.
 - The Pi has no RTC. Safety timing uses the monotonic clock only.
@@ -181,6 +181,16 @@ is listen-only.
 | 4 | A container restart or reboot clears a latched fault, with nobody involved | Read in the code and Compose file | Decide whether a latch must survive a restart, and add an operator reset |
 | 5 | No session (seed/key) code and no verified encoder | Not written, on purpose | Design from M3 captures |
 | 6 | A node counts as present for 3 s after it was last heard. A change at that address inside the window is unseen until the new node announces itself | By design; tested up to that limit | Measure real announcement timing at M3, then choose the window |
+
+### Blocker 3: what the D-Bus filter leaves open
+
+None of these is a known way to `can0`. They are why the filter is not treated as a complete wall.
+
+- **All of BlueZ.** Home Assistant can use its whole API, not only scanning. That includes pairing a nearby keyboard,
+  which would type on the Pi's console, so M0 checks that nobody is logged in there automatically.
+- **Broadcast signals.** The proxy lets a client send signals to the whole bus (tested). No Pi OS service is known to
+  act on one without checking who sent it, but that was not audited.
+- **Abstract sockets.** The container shares the host's network, and with it any abstract Unix socket. M0 lists them.
 
 ### Blocker 1 in detail: the MCP2515 keeps retrying
 

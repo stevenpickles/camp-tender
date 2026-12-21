@@ -1,4 +1,4 @@
-"""The shipped D-Bus filter against a real bus: Bluetooth passes, systemd does not.
+"""The shipped D-Bus filter against a real bus: BlueZ can be called, systemd cannot.
 
 Opt-in, because it builds and starts a container: ``pytest -m docker``. The services on
 the bus are stand-ins; the bus, the proxy and the client library are real.
@@ -21,9 +21,14 @@ REPO = Path(__file__).resolve().parents[2]
 UNIT = (REPO / "host" / "camp-tender-dbus-proxy.service").read_text(encoding="utf-8")
 LAB = REPO / "tests" / "helpers" / "dbus_lab.py"
 IMAGE = "camp-tender-dbus-lab"
-# dbus-fast is the version in the pinned Home Assistant image. Debian is Pi OS's base.
+# The Debian releases under Pi OS. They carry different versions of the proxy.
+BASES = {
+    "trixie": "python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534",  # noqa: E501
+    "bookworm": "python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7",  # noqa: E501
+}
+# dbus-fast is the version in the pinned Home Assistant image.
 DOCKERFILE = """\
-FROM python:3.13-slim-trixie
+FROM {base}
 RUN apt-get -qq update && apt-get -qq install -y --no-install-recommends dbus xdg-dbus-proxy
 RUN pip install --quiet --root-user-action=ignore dbus-fast==5.2.0
 """
@@ -35,15 +40,17 @@ def proxy_command() -> list[str]:
     return shlex.split(line)
 
 
-@pytest.fixture(scope="module")
-def lab() -> dict[str, Any]:
+@pytest.fixture(scope="module", params=BASES)
+def lab(request: pytest.FixtureRequest) -> dict[str, Any]:
     if shutil.which("docker") is None:
         pytest.skip("docker is not installed")
     if subprocess.run(["docker", "info"], capture_output=True, timeout=30).returncode:  # noqa: S607
         pytest.skip("the Docker daemon is not running")
-    build = ["docker", "build", "-q", "-t", IMAGE, "-"]
-    subprocess.run(build, input=DOCKERFILE, text=True, check=True, timeout=300)  # noqa: S603
-    run = ["docker", "run", "--rm", "-i", "--network", "none", IMAGE, "python", "-"]
+    image = f"{IMAGE}:{request.param}"
+    dockerfile = DOCKERFILE.format(base=BASES[request.param])
+    build = ["docker", "build", "-q", "-t", image, "-"]
+    subprocess.run(build, input=dockerfile, text=True, check=True, timeout=300)  # noqa: S603
+    run = ["docker", "run", "--rm", "-i", "--network", "none", image, "python", "-"]
     done = subprocess.run(  # noqa: S603
         [*run, *proxy_command()],
         input=LAB.read_text(encoding="utf-8"),
@@ -62,7 +69,7 @@ BLUETOOTH = {"bluez_call": True, "bluez_fd": "fd works", "bluez_pairing": ["1234
 
 
 @pytest.mark.docker
-def test_the_filter_passes_bluetooth_and_nothing_else(lab: dict[str, Any]) -> None:
+def test_only_bluez_can_be_called_through_the_filter(lab: dict[str, Any]) -> None:
     assert lab["proxy"] == {
         **BLUETOOTH,
         "systemd_call": False,
@@ -72,6 +79,8 @@ def test_the_filter_passes_bluetooth_and_nothing_else(lab: dict[str, Any]) -> No
         "units_started": 0,
         "signals": ["FromBluez"],
         "monitor_the_bus": False,
+        # Known and accepted: the proxy cannot stop broadcasts. See ARCHITECTURE, blocker 3.
+        "broadcast_reaches_others": True,
     }
 
 
@@ -87,6 +96,7 @@ def test_without_the_filter_the_same_calls_get_through(lab: dict[str, Any]) -> N
         "units_started": 2,
         "signals": ["FromBluez", "FromSystemd"],
         "monitor_the_bus": True,
+        "broadcast_reaches_others": True,
     }
 
 
