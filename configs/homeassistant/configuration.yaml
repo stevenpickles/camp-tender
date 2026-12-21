@@ -3,9 +3,10 @@
 #
 # UNVERIFIED_UNTIL_M2: every `todo_m2_...` entity ID and every watchdog glob
 # below is a placeholder. Home Assistant builds entity IDs from the device name,
-# which is only known once the Watchdog is paired. TODO(M2): list the real IDs
-# with `sudo python3 scripts/ha_entity_audit.py --list`, then replace them here
-# and in dashboards/camp-tender.yaml.
+# which is only known once a device is paired. TODO(M2): list the real
+# OneControl IDs with `sudo python3 scripts/ha_entity_audit.py --list`, then
+# replace them here and in dashboards/camp-tender.yaml. TODO(M4): the same for
+# the Watchdog, which is added then (docs/M0_safety_checklist.md, section 10).
 
 # `default_config` is not used: it also loads the cloud integration, which adds
 # remote access. Home Assistant loads its voice assistant either way, so voice

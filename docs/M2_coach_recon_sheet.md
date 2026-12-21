@@ -96,7 +96,8 @@ Read the BLE name in a phone scanner app or the Hughes app:
 | Something else: ____________ | ☐ Not in the integration's list |
 
 - [ ] EPO and neutral protection are on. How checked: ____________
-- [ ] Clock shown in the Hughes app: ____________  Real time: ____________ (see M0, section 1)
+- [ ] Generation confirmed: ☐ Gen 1, as expected ☐ anything else: revisit the decision in M0 section 10 before M4
+- [ ] Clock shown in the Hughes app: ____________  Real time: ____________ (a baseline for M0 section 10)
 
 ## 5. Power bay
 
@@ -145,7 +146,8 @@ Read the BLE name in a phone scanner app or the Hughes app:
 ## 9. BLE soak baseline
 
 Finish the [M0 checklist](M0_safety_checklist.md) first. **All write entities stay disabled.** Run at least 24 h with phones' OneControl
-and Hughes apps closed. This is the number that IDS-CAN has to beat.
+app closed. This is the number that IDS-CAN has to beat. The Watchdog is not in Home Assistant until M4 (M0
+section 10), so leave its column blank; the Hughes app can be used meanwhile.
 
 Start: ____________  End: ____________
 
@@ -169,7 +171,7 @@ Start: ____________  End: ____________
 | | | | ☐ |
 
 - [ ] Bluetooth recovers through the D-Bus filter. Once, during the soak, run
-      `sudo systemctl restart camp-tender-dbus-proxy` and time how long both integrations take to come back: ______.
+      `sudo systemctl restart camp-tender-dbus-proxy` and time how long the integration takes to come back: ______.
       If they do not, restart Home Assistant and write it down: ____________
 - [ ] OCTP worked normally all through the soak. Notes: ____________
 - [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)

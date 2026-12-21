@@ -2,6 +2,9 @@
 
 Goal: BLE telemetry in Home Assistant with no way to operate equipment from it.
 
+**Scope: OneControl only.** The Hughes Power Watchdog integration is added at M4, using section 10. Until then, use
+the Hughes app for the Watchdog.
+
 **Winter trip rule: furnace and tank heaters are operated only from the factory panel.**
 
 Date: ____________  Home Assistant version: ____________  Host: ____________
@@ -20,21 +23,7 @@ The factory panel keeps working through all of this.
 - [ ] I know where the Pi's plug or fuse is, and I tried step 2 once with the panel still working.
       Result: ____________
 
-## 1. Two decisions before installing the Watchdog integration
-
-Both come from reading the source at the pinned version. No entity setting changes either one.
-
-- [ ] **Clock write.** The integration sets the Watchdog's clock on every BLE connection. The V2 code
-      sends the month as `month + 1`, so in December it sends **13**. Upstream's protocol notes say
-      `MONTH+1`, but this looks like an off-by-one error: the same integration reads months back without
-      an offset. What the device does with month 13 is unknown. Gen 1 gets a separate `setTime` write.
-      - Safest: wait for upstream to answer, and use the Hughes app until then.
-      - If you accept it: check the clock and any schedules in the Hughes app before and after.
-      - Decision: ☐ wait ☐ accept. Before: ____________ After: ____________
-- [ ] **One connection.** The Watchdog accepts one BLE connection at a time (upstream). While Home
-      Assistant is connected, the Hughes app may not be.
-
-And one for OneControl:
+## 1. Before installing
 
 - [ ] **It is not silent.** On IDS-CAN type gateways it joins the coach bus as if it were a phone app and
       asks for device IDs about every 3 s. That is normal app behavior, not an equipment command. Disable
@@ -51,29 +40,26 @@ And one for OneControl:
 **Pass:** the restored system starts and your login works. **Fail:** do not continue. An untested backup is
 not a rollback.
 
-## 3. Pin the versions
+## 3. Pin the version
 
-Latest stable releases on 2026-12-21. Do not use prereleases (`b` or `-beta`).
+Latest stable release on 2026-12-21. Do not use prereleases (`b` or `-beta`).
 
-| | OneControl | Hughes Power Watchdog |
-| --- | --- | --- |
-| Repository | `phurth/ha-onecontrol` | `john-k-mcdowell/My-Hughes-Power-Watchdog` |
-| Tag | `v1.0.62` | `v0.14.0` |
-| **Commit** | `3d5f3ca124601c2a87a9ecd40dfc66dd64275b92` | `e2f78ef3d83c1805ebd98e0aed02a78d97e1f457` |
-| Tag type | Lightweight (points at the commit) | Annotated (tag object `b0ebb8d8a046723b85cd1296f86e47257398cb44`) |
-| Released | 2026-12-05 | 2026-12-19 |
-| Folder | `custom_components/ha_onecontrol` | `custom_components/hughes_power_watchdog` |
+| | OneControl |
+| --- | --- |
+| Repository | `phurth/ha-onecontrol` |
+| Tag | `v1.0.62` |
+| **Commit** | `3d5f3ca124601c2a87a9ecd40dfc66dd64275b92` |
+| Tag type | Lightweight (points at the commit) |
+| Released | 2026-12-05 |
+| Folder | `custom_components/ha_onecontrol` |
 
-- v0.14.0 was two days old when pinned. It fixes stuck BLE connections. The previous stable is `v0.13.0`,
-  commit `c9f45793a7a9b9cf43bad12f0838b15edd0b347d`.
-- An annotated tag has its own SHA, which is not the commit. This command follows the tag to the commit:
+This command follows the tag to its commit:
 
 ```
 gh api repos/phurth/ha-onecontrol/commits/v1.0.62 --jq .sha
-gh api repos/john-k-mcdowell/My-Hughes-Power-Watchdog/commits/v0.14.0 --jq .sha
 ```
 
-- [ ] Both print the commits in the table. **Fail:** the tag was moved. Stop and find out why.
+- [ ] It prints the commit in the table. **Fail:** the tag was moved. Stop and find out why.
 
 ## 4. Install
 
@@ -135,10 +121,10 @@ git -C ha-onecontrol rev-parse HEAD
 diff -r -x __pycache__ ha-onecontrol/custom_components/ha_onecontrol <ha-config>/custom_components/ha_onecontrol
 ```
 
-  Do the same for the Watchdog. **Pass:** the SHA matches the table and `diff` prints nothing.
+  **Pass:** the SHA matches the table and `diff` prints nothing.
   Result: ____________
 
-- [ ] Leave both update entities alone. The Marketplace does not update by itself, but check that no
+- [ ] Leave the update entity alone. The Marketplace does not update by itself, but check that no
       automation installs updates.
 
 **Any update later:** back up, change the pin here, then repeat sections 3 to 7. An update can add writable
@@ -152,8 +138,6 @@ Do this straight after setup, in one sitting. Entities are live until you disabl
 
 - [ ] OneControl: **Settings > Devices & services > OneControl > three dots > System options**. Turn OFF
       **Enable newly added entities**.
-- [ ] Hughes Power Watchdog: the same.
-
 From now on new sensors also arrive disabled. Enable the ones you want one at a time.
 
 ### 5b. Keep OneControl cover control off
@@ -187,6 +171,114 @@ your coach, so write the real entity ID beside each.
 
 This also removes the readings those entities carried, including HVAC room temperature. Accept that for now.
 
+### 5d. Leave the hardware protection on
+
+- [ ] The Watchdog's own emergency power off (EPO) and neutral protection are **ON**, checked in the Hughes app
+      or on the unit. This applies before the Watchdog integration is installed too. Home Assistant is never the
+      protection. How checked: ____________
+
+## 6. Prove the lockdown
+
+Home Assistant can take 3 minutes to save a change, so wait that long first. Then, on the Pi, from the repository:
+
+```
+sudo python3 scripts/ha_entity_audit.py --only ha_onecontrol; echo "exit code $?"
+```
+
+Without `--only`, the audit also requires the Watchdog integration and fails until it is installed.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Pass, **for OneControl only** |
+| 1 | Problems found. Fix each one listed |
+| 2 | Could not audit. This is **not** a pass |
+
+- [ ] Exit code 0. Output saved: ____________
+- [ ] Go through the script's **"NOT CHECKED, review by hand"** list. Nothing on it can operate coach equipment.
+      Exceptions: ____________
+- [ ] Look through the Home Assistant YAML files for entities without a `unique_id`. They never appear in the
+      registry, so the script cannot see them. None can operate coach equipment.
+- [ ] In **Settings > Devices & services > Entities**, filter by the integration. Show enabled entities only. No
+      `switch`, `light`, `climate`, `button`, `cover` or `todo` is listed.
+- [ ] In **Developer tools > Actions**, `ha_onecontrol.hold_cover` is not offered.
+- [ ] Restart Home Assistant and run the audit again. Same result.
+- [ ] Run it again after 24 h, since devices can be discovered late.
+
+**Pass:** every box above. **Fail:** disable the integration, fix it, then start section 6 again.
+
+Result: ____________  Date: ____________
+
+## 7. Entity IDs and recorder
+
+Nothing to do until the Watchdog is added: see section 10. `configuration.yaml` already keeps its raw entities out
+of the recorder, and the dashboard's shore power cards show as unavailable, with the "STALE" warning, until then.
+
+- [ ] The `todo_m2_onecontrol_` names in `configuration.yaml` and `dashboards/camp-tender.yaml` are replaced with the
+      real IDs (`sudo python3 scripts/ha_entity_audit.py --only ha_onecontrol --list` prints them).
+
+## 8. Rollback
+
+**Use the backup from section 2.** The Marketplace docs say not to roll back with "Install another version".
+
+1. Disable the integration (three dots > Disable).
+2. Restore the tested backup.
+3. Run section 6 again. A restore can bring back enabled entities.
+
+- [ ] Rollback done once for real. Time taken: ________ min
+
+## 9. The camp-tender side
+
+- [ ] The API token secret file is created with a long random value, as described at the top of `.env.example`.
+- [ ] CAN is off because its Compose profile is not started: use `docker compose up -d`, without `--profile can`.
+      `docker ps` shows no `camp-tender`. The profile is for M1B and later, and inside it CAN is always listen-only.
+- [ ] The allowlist is empty or absent.
+- [ ] `CAMP_TENDER_API_HOST` is `127.0.0.1`. The router forwards no port to the Pi (8123, 8099 or 1883).
+
+## 10. Add the Watchdog at M4
+
+Not part of M0. Decided on 2026-12-21: the Watchdog stays out of Home Assistant until M4 (power telemetry), and
+the Hughes app is used until then. The reasons:
+
+- **The coach's Watchdog is Gen 1** (reported, to be confirmed in M2 section 4). The integration's clock bug
+  (below) does not reach it.
+- **One connection at a time.** The Watchdog accepts one BLE connection (upstream). While Home Assistant is
+  connected, the Hughes app may not be.
+- **A cleaner soak.** The M2 BLE soak then measures OneControl alone.
+
+**Revisit this first** if M2 shows a BLE name starting with `WD_`: the unit is Gen 2, and the clock write below
+applies to it.
+
+### 10a. What the integration writes by itself
+
+Read from the source at v0.14.0 and v0.13.0, which behave the same. No entity setting turns this off.
+
+- **Gen 2:** it sets the Watchdog's clock once per BLE connection and sends the month as `month + 1`. In December
+  that is **13**; in other months it is the following month. Upstream's protocol notes say `MONTH+1`, which looks
+  copied from Android code, where months count from 0. The same integration reads months back without the
+  offset. What the device does with month 13 is unknown.
+- **Gen 1:** it sends the bare command `setTime`. Upstream's notes say Gen 1 needs `SET:T` plus six date bytes,
+  and that Gen 1 ignores commands sent this way, so nothing should change. Still record the clock before and after.
+
+### 10b. Steps
+
+- [ ] The BLE name from M2 section 4 starts with `PMD`, `PWS` or `PMS` (Gen 1). If not, stop and revisit the
+      decision above.
+- [ ] Pin the latest stable release as in section 3, and read its clock code again: `async_sync_time` in
+      `coordinator.py`. On 2026-12-21 that was `v0.14.0`, commit `e2f78ef3d83c1805ebd98e0aed02a78d97e1f457`
+      (an annotated tag: `gh api repos/john-k-mcdowell/My-Hughes-Power-Watchdog/commits/<tag> --jq .sha`
+      follows it to the commit). Folder: `custom_components/hughes_power_watchdog`.
+- [ ] Clock in the Hughes app before installing: ____________ After the first connection: ____________
+- [ ] Back up (section 2), then install and check the files as in section 4.
+- [ ] Turn off **Enable newly added entities** for the integration, as in 5a.
+- [ ] Disable every writable entity in the table below, straight away.
+- [ ] Run the audit **without** `--only`, then the rest of section 6.
+- [ ] Recorder, in 10d.
+
+On Gen 1, two of these really work (upstream): **Restart After Trip** turns power back on after a fault, and was
+tested only on a 30 A Gen 1. **Reset Energy Counter** clears the kWh total for good.
+
+### 10c. Writable entities
+
 **Hughes Power Watchdog v0.14.0**
 
 | Off | Name in the UI | Type | Exists on | What it can do | Entity ID |
@@ -212,43 +304,7 @@ Three things to know:
 - Neutral Detection Control (switch, writable) is not Neutral Detection (sensor, read-only). Keep the sensor.
 - Relay Status is experimental on 50 A Gen 2 models (upstream). Do not rely on it to know that power is off.
 
-### 5d. Leave the hardware protection on
-
-- [ ] The Watchdog's own emergency power off (EPO) and neutral protection are **ON**, checked in the Hughes app
-      or on the unit. Home Assistant is never the protection. How checked: ____________
-
-## 6. Prove the lockdown
-
-Home Assistant can take 3 minutes to save a change, so wait that long first. Then, on the Pi, from the repository:
-
-```
-sudo python3 scripts/ha_entity_audit.py; echo "exit code $?"
-```
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | Pass, **for OneControl and the Watchdog only** |
-| 1 | Problems found. Fix each one listed |
-| 2 | Could not audit. This is **not** a pass |
-
-If only one integration is installed, add `--only <integration>` (see `--help`).
-
-- [ ] Exit code 0. Output saved: ____________
-- [ ] Go through the script's **"NOT CHECKED, review by hand"** list. Nothing on it can operate coach equipment.
-      Exceptions: ____________
-- [ ] Look through the Home Assistant YAML files for entities without a `unique_id`. They never appear in the
-      registry, so the script cannot see them. None can operate coach equipment.
-- [ ] In **Settings > Devices & services > Entities**, filter by each integration. Show enabled entities only. No
-      `switch`, `light`, `climate`, `button`, `cover` or `todo` is listed.
-- [ ] In **Developer tools > Actions**, `ha_onecontrol.hold_cover` is not offered.
-- [ ] Restart Home Assistant and run the audit again. Same result.
-- [ ] Run it again after 24 h, since devices can be discovered late.
-
-**Pass:** every box above. **Fail:** disable the integration, fix it, then start section 6 again.
-
-Result: ____________  Date: ____________
-
-## 7. Recorder
+### 10d. Recorder
 
 The Watchdog reports about once a second by default, roughly 125 MB of database a day (upstream). That wears out
 an SD card.
@@ -262,29 +318,11 @@ an SD card.
 
 - [ ] The Watchdog's real entity IDs contain `watchdog`. If not, the exclusion misses them: correct the list in
       `configuration.yaml`.
-- [ ] The `todo_m2_` names in `configuration.yaml` and `dashboards/camp-tender.yaml` are replaced with the real IDs
-      (`--list` prints them).
+- [ ] The `todo_m2_watchdog_` names in `configuration.yaml` and `dashboards/camp-tender.yaml` are replaced with the
+      real IDs (`--list` prints them).
 - [ ] A raw Watchdog sensor shows no history. A "(1 min)" sensor does.
 - [ ] Size of `data/homeassistant/home-assistant_v2.db` today: ________ MB. After 24 h: ________ MB.
       **Pass:** it grows by a few MB a day at most.
-
-## 8. Rollback
-
-**Use the backup from section 2.** The Marketplace docs say not to roll back with "Install another version".
-
-1. Disable the integration (three dots > Disable).
-2. Restore the tested backup.
-3. Run section 6 again. A restore can bring back enabled entities.
-
-- [ ] Rollback done once for real. Time taken: ________ min
-
-## 9. The camp-tender side
-
-- [ ] The API token secret file is created with a long random value, as described at the top of `.env.example`.
-- [ ] CAN is off because its Compose profile is not started: use `docker compose up -d`, without `--profile can`.
-      `docker ps` shows no `camp-tender`. The profile is for M1B and later, and inside it CAN is always listen-only.
-- [ ] The allowlist is empty or absent.
-- [ ] `CAMP_TENDER_API_HOST` is `127.0.0.1`. The router forwards no port to the Pi (8123, 8099 or 1883).
 
 ## Sign-off
 

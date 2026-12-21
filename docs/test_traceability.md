@@ -112,8 +112,8 @@ What these tests do not cover:
 
 | # | Rule | Automated test | Manual gate | Milestone |
 | --- | --- | --- | --- | --- |
-| X1 | All BLE equipment writes are disabled | `scripts/ha_entity_audit.py`, run by hand on the Pi. OneControl and Watchdog only; the rest is listed for review (`test_other_integrations_are_listed_not_passed_silently` in `tests/unit/test_ha_entity_audit.py`) | M0 sections 5, 6 | M0, M2 |
-| X2 | Integrations match the pinned commit | Manual only | M0 sections 3, 4 | M0 |
+| X1 | All BLE equipment writes are disabled | `scripts/ha_entity_audit.py`, run by hand on the Pi. OneControl only until M4, then the Watchdog too; the rest is listed for review (`test_other_integrations_are_listed_not_passed_silently` in `tests/unit/test_ha_entity_audit.py`) | M0 sections 5, 6, 10 | M0, M2 |
+| X2 | Integrations match the pinned commit | Manual only | M0 sections 3, 4, 10b | M0 |
 | X3 | The Watchdog's own protection stays on | Manual only | M0 5d, M2 section 4 | M0, M2 |
 | X4 | Rollback works | Manual only | M0 sections 2, 8 | M0 |
 | X5 | HAT power is within limits | Manual only | M1A | M1A |

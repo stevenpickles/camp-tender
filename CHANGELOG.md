@@ -15,6 +15,11 @@ Notable changes to camp-tender. The format follows
 - CI starts the gateway image on amd64 and arm64 and checks its health check, API and
   clean stop.
 
+### Changed
+
+- The M0 and M2 checklists cover OneControl only. The Watchdog integration is
+  added at M4, with its steps in a new M0 section 10.
+
 ### Security
 
 - Home Assistant can call only BlueZ on the host's D-Bus, through a filtering proxy,
