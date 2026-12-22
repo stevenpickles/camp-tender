@@ -35,8 +35,8 @@ changelog says so.
    that development builds never carry a version that has already shipped.
 
 A hotfix is the same process with `release/vX.Y.Z` branched from `main`, except
-that `dev` keeps its version: in step 5, keep `dev`'s side of `pyproject.toml`
-and `uv.lock`.
+that `dev` keeps its version: in step 5, keep `dev`'s version line in
+`pyproject.toml` and `uv.lock`, and nothing else of its side.
 
 A release says that the software passed its checks. It does not say the coach
 hardware is validated: that is what the M1 to M6 gates record.
