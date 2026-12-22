@@ -22,6 +22,7 @@ from pydantic import (
 )
 
 from camp_tender.drivers.ids_can import TRANSMIT_BLOCKER
+from camp_tender.gatekeeper import NEVER_WRITABLE_DEVICE_TYPES
 from camp_tender.models import (
     WRITABLE_DEVICE_CLASSES,
     AllowlistEntry,
@@ -29,6 +30,7 @@ from camp_tender.models import (
     DeviceClass,
     SafetyClass,
 )
+from camp_tender.protocol.ids_can_codec import DOCUMENTED_DEVICE_CLASSES
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +203,14 @@ def _check_entry(entry: AllowlistEntry, earlier: list[AllowlistEntry]) -> None:
     device_class = entry.identity.device_class
     if device_class not in WRITABLE_DEVICE_CLASSES:
         raise ValueError(f"device class {device_class.value} is never writable")
+    # The gatekeeper and the inventory refuse these too. Startup fails closed as well, so that
+    # a mislabelled motor or generator never sits in the file waiting.
+    raw_type = entry.identity.device_type_raw
+    if raw_type in NEVER_WRITABLE_DEVICE_TYPES:
+        raise ValueError(f"device type {raw_type} is never writable")
+    documented = DOCUMENTED_DEVICE_CLASSES.get(raw_type)
+    if documented is not None and documented is not device_class:
+        raise ValueError(f"device type {raw_type} is documented as {documented.value}")
     if not entry.actions:
         raise ValueError("actions must not be empty")
     if (

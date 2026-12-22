@@ -22,6 +22,15 @@ Notable changes to camp-tender. The format follows
 
 ### Security
 
+- A command whose request ends early, by a disconnect, the timeout or a cancelled
+  handler, is revoked. The answer, or the log, says whether it was sent. Before, a
+  transmit job already running could send after the 499 or 504.
+- Request IDs are kept only for requests that carry an issued ticket and pass the rate
+  limit. Junk filled the ID memory as fast as requests could be sent, refusing every
+  command until a restart; it now takes over 5 hours.
+- The allowlist refuses never-writable raw device types (slide or awning motor,
+  generator, leveler) at startup, whatever class the entry claims.
+- A value whose age is negative or not a number is unavailable, not valid.
 - The can0 script refuses to run without can0's SPI device, so a swapped can0/can1
   cannot pass, and reads back the transmit queue length. The bench loopback puts
   can0 back through its systemd unit.

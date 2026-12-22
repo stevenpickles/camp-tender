@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from uuid import uuid4
 
 import pytest
@@ -252,6 +253,82 @@ def test_a_full_request_id_memory_refuses_and_forgets_nothing() -> None:
             assert rig.denied(again) is DenyReason.DUPLICATE_REQUEST
 
 
+@pytest.mark.parametrize("state", ["inhibited", "stale_nonce", "forged_ticket"])
+def test_requests_without_an_issued_ticket_cannot_fill_the_request_id_memory(state: str) -> None:
+    """Such requests need no ticket to send, so neither the ticket limit nor the gate slows them."""
+    rig = Rig(max_request_ids=3)
+    template = rig.request().model_copy(update={"ticket": "guess"})
+    if state == "inhibited":
+        rig.gate.link_down("test")
+    elif state == "stale_nonce":
+        template = template.model_copy(update={"boot_nonce": "from-before-a-restart"})
+    for _ in range(10):
+        rig.denied(template.model_copy(update={"request_id": uuid4()}))
+    if state == "inhibited":
+        rig.gate.link_up()
+    rig.clock.advance(1.0)  # so the rate limit cannot be what refuses
+    rig.inventory.nodes = [rig.node(0x40, identity())]
+    # With a memory of 3, ten stored IDs would refuse these as RATE_LIMITED.
+    for _ in range(3):
+        rig.gate.redeem(rig.gate.authorize(rig.request()))
+
+
+def test_ticketed_requests_fill_the_request_id_memory_no_faster_than_the_rate_limit() -> None:
+    """A token holder can get a ticket per request. Refused by the rate limit, its ID isn't kept."""
+    rig = Rig(max_request_ids=10, rate_limit=5)
+    outcomes: Counter[str] = Counter()
+    for _ in range(100):  # all at one instant
+        try:
+            rig.gate.redeem(rig.gate.authorize(rig.request()))
+            outcomes["sent"] += 1
+        except CommandDenied as denied:
+            outcomes[denied.reason.value] += 1
+    assert outcomes == {"sent": 5, "rate_limited": 95}
+    for _ in range(5):  # the memory still has room for 5: only the 5 sent were kept
+        rig.clock.advance(1.0)
+        rig.inventory.nodes = [rig.node(0x40, identity())]
+        rig.gate.redeem(rig.gate.authorize(rig.request()))
+    rig.clock.advance(1.0)
+    rig.inventory.nodes = [rig.node(0x40, identity())]
+    with pytest.raises(CommandDenied, match="memory is full"):
+        rig.gate.authorize(rig.request())
+
+
+@pytest.mark.parametrize("refusal", ["inhibited", "bad_nonce", "rate_limited"])
+def test_an_id_refused_before_it_could_be_granted_still_works_once(refusal: str) -> None:
+    """Its ticket is gone, but no grant was ever possible, so the ID replays nothing."""
+    rig = Rig(rate_limit=1)
+    request_id = uuid4()
+    first = rig.request(request_id=request_id)
+    if refusal == "inhibited":
+        # The one way a live ticket meets an inhibit: the clock steps back inside authorize,
+        # after the ticket is taken. Calling inhibit() here would void the ticket first.
+        rig.clock.now -= 1.0
+    elif refusal == "bad_nonce":
+        first = first.model_copy(update={"boot_nonce": "from-before-a-restart"})
+    else:
+        rig.gate.redeem(rig.gate.authorize(rig.request()))  # uses up the one slot
+    assert rig.denied(first).value == refusal
+    if refusal == "inhibited":
+        rig.gate.reset_fault()
+    rig.clock.advance(1.0)
+    rig.inventory.nodes = [rig.node(0x40, identity())]
+    rig.gate.redeem(rig.gate.authorize(rig.request(request_id=request_id)))
+    rig.clock.advance(1.0)
+    assert rig.denied(rig.request(request_id=request_id)) is DenyReason.DUPLICATE_REQUEST
+
+
+def test_an_id_first_seen_without_a_ticket_still_works_once(rig: Rig) -> None:
+    """Nothing was ever authorized under it, so using it later replays nothing."""
+    request_id = uuid4()
+    forged = rig.request(request_id=request_id).model_copy(update={"ticket": "guess"})
+    assert rig.denied(forged) is DenyReason.BAD_TICKET
+    rig.clock.advance(1.0)
+    rig.gate.redeem(rig.gate.authorize(rig.request(request_id=request_id)))
+    rig.clock.advance(1.0)
+    assert rig.denied(rig.request(request_id=request_id)) is DenyReason.DUPLICATE_REQUEST
+
+
 def test_epochs_in_the_request_must_be_current(rig: Rig) -> None:
     connection, inventory = rig.gate.connection_epoch, rig.inventory.inventory_epoch
     for wrong in (connection - 1, connection + 1):
@@ -334,6 +411,26 @@ def test_outstanding_authorization_dies_even_without_a_failed_redeem(rig: Rig) -
     reason_of(rig.gate.redeem, command)
     relabelled = stale.model_copy(update={"connection_epoch": rig.gate.connection_epoch})
     reason_of(rig.gate.authorize, relabelled)
+
+
+def test_a_revoked_command_is_refused_at_redeem(rig: Rig) -> None:
+    command = rig.gate.authorize(rig.request())
+    assert rig.gate.revoke(command)
+    assert reason_of(rig.gate.redeem, command) is DenyReason.NOT_AUTHORIZED
+    assert not rig.gate.revoke(command), "a second revoke has nothing to take back"
+
+
+def test_revoke_after_redeem_says_the_command_may_have_gone(rig: Rig) -> None:
+    command = rig.gate.authorize(rig.request())
+    rig.gate.redeem(command)
+    assert not rig.gate.revoke(command)
+
+
+def test_revoking_one_command_leaves_the_others(rig: Rig) -> None:
+    first = rig.gate.authorize(rig.request())
+    second = rig.gate.authorize(rig.request())
+    assert rig.gate.revoke(first)
+    assert rig.gate.redeem(second).address == 0x40
 
 
 def test_bus_off_latch_survives_reconnect(rig: Rig) -> None:

@@ -222,6 +222,20 @@ def test_one_bad_entry_rejects_the_whole_file(tmp_path: Path, change: dict[str, 
         load(tmp_path, entries(good, raw_entry(**change)))
 
 
+@pytest.mark.parametrize("raw_type", [10, 24, 33, 40])
+@pytest.mark.parametrize("device_class", ["latching_relay", "dimmable_light"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_light_label_on_a_never_writable_or_documented_type_is_rejected(
+    tmp_path: Path, raw_type: int, device_class: str, enabled: bool
+) -> None:
+    """33 is a slide or awning motor, 24 a generator, 40 a leveler and 10 a tank sensor."""
+    raw = raw_entry(
+        identity={"device_type_raw": raw_type, "device_class": device_class}, enabled=enabled
+    )
+    with pytest.raises(ConfigError, match=f"device type {raw_type}"):
+        load(tmp_path, entries(raw))
+
+
 def test_duplicate_names_and_duplicate_hardware_are_rejected(tmp_path: Path) -> None:
     same_name = raw_entry(identity={"function_name": 9})
     same_node = raw_entry(logical_device_id="light.other")

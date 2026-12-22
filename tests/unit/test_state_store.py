@@ -249,6 +249,30 @@ def test_reconnect_does_not_revive_old_values(bench: Bench) -> None:
     assert bench.read(L1) == (Quality.VALID, 102.0)
 
 
+@pytest.mark.parametrize("step", [-5.0, math.nan])
+def test_a_clock_that_steps_back_or_breaks_makes_values_unavailable(
+    bench: Bench, step: float
+) -> None:
+    """A negative age must not count as fresh, so this fails closed, as the gatekeeper does."""
+    bench.feed(L1, 100.0)
+    bench.clock.now = bench.clock.now + step
+    assert bench.read(L1) == GONE
+
+
+def test_the_last_valid_time_survives_a_reconnect_that_brings_only_nulls(bench: Bench) -> None:
+    bench.feed(L1, 100.0)
+    valid_at = bench.clock.now
+    bench.clock.advance(1.0)
+    bench.store.set_link(Source.WATCHDOG, False)
+    bench.store.set_link(Source.WATCHDOG, True)
+    bench.clock.advance(1.0)
+    bench.feed(L1, None)
+    record = bench.record(L1)
+    assert (record.quality, record.value) == GONE
+    assert record.last_valid_sample_monotonic == valid_at
+    assert record.last_rx_monotonic == bench.clock.now
+
+
 def test_pending_is_shown_beside_the_value_and_never_as_the_value(bench: Bench) -> None:
     bench.feed(L1, 1.0)
     request = uuid4()

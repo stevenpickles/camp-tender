@@ -125,7 +125,8 @@ def test_missing_readings_never_default_to_zero() -> None:
     assert "scripts/can0_listen_only.sh" in shell
     found = [p for name, text in python.items() for p in rules.zero_defaults(name, text)]
     found += [p for name, text in shell.items() for p in rules.shell_zero_defaults(name, text)]
-    # Counts how often each bit rate was seen. No votes really is zero votes.
+    # Counts the pairs in each clock-offset bin when aligning two traces. No votes really is
+    # zero votes.
     assert found == ["cli.py: votes.get(b + 1, 0)"]
 
 
