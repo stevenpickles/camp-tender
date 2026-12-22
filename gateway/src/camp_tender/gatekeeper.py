@@ -370,10 +370,12 @@ class Gatekeeper:
         """
         with self._lock:
             try:
-                return self._redeem(command)
+                node = self._redeem(command)
             except CommandDenied as denied:
                 log.warning("refused at redeem: %s", denied)
                 raise
+            log.info("redeemed %s", command.request_id)
+            return node
 
     def revoke(self, command: AuthorizedCommand) -> bool:
         """Take back a command that has not been redeemed. Calling it again does nothing.

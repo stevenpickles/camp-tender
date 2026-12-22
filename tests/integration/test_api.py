@@ -357,7 +357,7 @@ class ThreadedDriver:
     """Redeems on one worker thread, like the CAN driver, so a started job cannot be cancelled.
 
     ``hold`` names the point where the job waits until ``release`` is set: before or after
-    redeem. ``busy`` keeps the worker on another job first, so the command only queues.
+    redeem. ``occupy`` keeps the worker on another job first, so the command only queues.
     """
 
     def __init__(self, rig: Rig, hold: str | None = None) -> None:
@@ -366,6 +366,7 @@ class ThreadedDriver:
         self.hold = hold
         self.reached = threading.Event()
         self.release = threading.Event()
+        self.submitted = asyncio.Event()
         self.sent: list[NodeDescriptor] = []
         self.refused: list[DenyReason] = []
         self.worker = ThreadPoolExecutor(1)
@@ -375,7 +376,9 @@ class ThreadedDriver:
         self.worker.submit(self._wait)
 
     async def execute(self, command: AuthorizedCommand) -> None:
-        await asyncio.get_running_loop().run_in_executor(self.worker, self._transmit, command)
+        job = asyncio.get_running_loop().run_in_executor(self.worker, self._transmit, command)
+        self.submitted.set()  # run_in_executor has queued the job by now
+        await job
 
     def _wait(self) -> None:
         self.reached.set()
@@ -441,20 +444,19 @@ def command_for(rig: Rig) -> dict[str, Any]:
     return request_for(rig.gate).model_dump(mode="json")
 
 
-async def released_after(driver: ThreadedDriver, delay_s: float) -> None:
-    await asyncio.sleep(delay_s)
-    driver.release.set()
-
-
 async def reached(driver: ThreadedDriver) -> None:
     await until(driver.reached.is_set)
 
 
+async def finished(driver: ThreadedDriver) -> None:
+    await until(lambda: bool(driver.sent or driver.refused))
+
+
 def start(
-    rig: Rig, store: StateStore, driver: ThreadedDriver, leave: asyncio.Event
+    rig: Rig, store: StateStore, driver: ThreadedDriver, leave: asyncio.Event | None = None
 ) -> asyncio.Task[Any]:
     app = threaded_app(rig, store, driver)
-    return asyncio.create_task(post_then_leave(app, command_for(rig), leave))
+    return asyncio.create_task(post_then_leave(app, command_for(rig), leave or asyncio.Event()))
 
 
 def threaded_app(rig: Rig, store: StateStore, driver: ThreadedDriver) -> FastAPI:
@@ -464,10 +466,27 @@ def threaded_app(rig: Rig, store: StateStore, driver: ThreadedDriver) -> FastAPI
 
 
 @pytest.fixture
-def threaded(rig: Rig) -> Iterator[Callable[..., ThreadedDriver]]:
-    made: list[ThreadedDriver] = []
+def threaded(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., ThreadedDriver]]:
+    """Makes drivers whose held job is released as soon as the API revokes the command.
 
-    def make(hold: str | None = None) -> ThreadedDriver:
+    So each test shows what the revoke itself does, with no race against a timer.
+    """
+    made: list[ThreadedDriver] = []
+    revoke = rig.gate.revoke
+    release_on_revoke = True
+
+    def revoke_then_release(command: AuthorizedCommand) -> bool:
+        taken_back = revoke(command)
+        if release_on_revoke:
+            for driver in made:
+                driver.release.set()
+        return taken_back
+
+    monkeypatch.setattr(rig.gate, "revoke", revoke_then_release)
+
+    def make(hold: str | None = None, *, release: bool = True) -> ThreadedDriver:
+        nonlocal release_on_revoke
+        release_on_revoke = release
         made.append(ThreadedDriver(rig, hold))
         return made[-1]
 
@@ -475,6 +494,12 @@ def threaded(rig: Rig) -> Iterator[Callable[..., ThreadedDriver]]:
     for driver in made:
         driver.release.set()
         driver.worker.shutdown(wait=True)
+
+
+def nothing_pending(store: StateStore) -> bool:
+    record = store.get("light.test")
+    assert record is not None
+    return record.pending_command_id is None
 
 
 async def test_a_command_not_yet_redeemed_when_the_client_leaves_is_never_sent(
@@ -485,16 +510,12 @@ async def test_a_command_not_yet_redeemed_when_the_client_leaves_is_never_sent(
     request = start(rig, store, driver, leave)
     await reached(driver)
     leave.set()
-    release = asyncio.create_task(released_after(driver, 0.05))
     status, answer = await request
-    await release
     assert (status, answer["reason"]) == (499, "client_disconnected")
     assert answer["detail"] == "nothing was sent"
     assert driver.sent == []
     assert driver.refused == [DenyReason.NOT_AUTHORIZED]
-    record = store.get("light.test")
-    assert record is not None
-    assert record.pending_command_id is None
+    assert nothing_pending(store)
 
 
 async def test_a_command_only_queued_when_the_client_leaves_is_never_sent(
@@ -502,16 +523,15 @@ async def test_a_command_only_queued_when_the_client_leaves_is_never_sent(
 ) -> None:
     driver = threaded()
     driver.occupy()
+    await reached(driver)
     leave = asyncio.Event()
     request = start(rig, store, driver, leave)
-    await reached(driver)
-    await asyncio.sleep(0.02)
+    await driver.submitted.wait()
     leave.set()
-    release = asyncio.create_task(released_after(driver, 0.05))
     status, _ = await request
-    await release
     assert status == 499
     assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
 
 
 async def test_a_command_redeemed_before_the_client_leaves_is_reported_as_sent(
@@ -526,10 +546,8 @@ async def test_a_command_redeemed_before_the_client_leaves_is_reported_as_sent(
     request = start(rig, store, driver, leave)
     await reached(driver)
     leave.set()
-    release = asyncio.create_task(released_after(driver, 0.05))
     with caplog.at_level(logging.WARNING, logger="camp_tender.api"):
         status, answer = await request
-    await release
     assert (status, answer["status"]) == (202, "transmitted")
     assert len(driver.sent) == 1
     assert "redeemed before its request ended (client_disconnected)" in caplog.text
@@ -544,11 +562,7 @@ async def test_a_command_not_yet_redeemed_at_the_timeout_is_never_sent(
     """The clock is frozen, so the ticket has not expired: only revoking stops the frame."""
     monkeypatch.setattr(api, "COMMAND_TIMEOUT_S", 0.05)
     driver = threaded("before_redeem")
-    release = asyncio.create_task(released_after(driver, 0.2))
-    status, answer = await post_then_leave(
-        threaded_app(rig, store, driver), command_for(rig), asyncio.Event()
-    )
-    await release
+    status, answer = await start(rig, store, driver)
     assert (status, answer["reason"], answer["detail"]) == (504, "timeout", "nothing was sent")
     assert driver.sent == []
     assert driver.refused == [DenyReason.NOT_AUTHORIZED]
@@ -562,10 +576,42 @@ async def test_a_transmit_job_that_never_finishes_latches_a_fault(
 ) -> None:
     monkeypatch.setattr(api, "COMMAND_TIMEOUT_S", 0.05)
     monkeypatch.setattr(api, "SETTLE_TIMEOUT_S", 0.05)
-    driver = threaded("after_redeem")
-    status, answer = await post_then_leave(
-        threaded_app(rig, store, driver), command_for(rig), asyncio.Event()
-    )
-    assert (status, answer["reason"]) == (504, "timeout")
+    driver = threaded("after_redeem", release=False)
+    status, answer = await start(rig, store, driver)
+    assert (status, answer["reason"]) == (504, "outcome_unknown")
     assert "outcome is unknown" in answer["detail"]
     assert rig.gate.fault_latched
+
+
+async def test_a_cancelled_request_revokes_a_command_not_yet_redeemed(
+    rig: Rig, store: StateStore, threaded: Callable[..., ThreadedDriver]
+) -> None:
+    """A server shutting down cancels the handler: only the revoke in its finally is left."""
+    driver = threaded("before_redeem")
+    request = start(rig, store, driver)
+    await reached(driver)
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    await finished(driver)
+    assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
+    assert nothing_pending(store)
+
+
+async def test_a_cancelled_request_logs_a_command_it_can_no_longer_stop(
+    rig: Rig,
+    store: StateStore,
+    threaded: Callable[..., ThreadedDriver],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    driver = threaded("after_redeem")
+    request = start(rig, store, driver)
+    await reached(driver)
+    with caplog.at_level(logging.WARNING, logger="camp_tender.api"):
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    await finished(driver)
+    assert len(driver.sent) == 1
+    assert "was redeemed and may still be sent after its request ended" in caplog.text

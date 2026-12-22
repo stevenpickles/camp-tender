@@ -1,8 +1,9 @@
 """The authenticated client API: cached state out, one gated command path in.
 
 A command runs entirely inside its HTTP request: ticket, authorize, transmit. There
-is no queue and no retry, and nothing survives the request. Commands are not
-accepted over the WebSocket.
+is no queue and no retry. A command not yet redeemed when its request ends is revoked;
+one already redeemed may still reach the bus, and the answer or the log says so.
+Commands are not accepted over the WebSocket.
 """
 
 from __future__ import annotations
@@ -45,7 +46,9 @@ AUTH_TIMEOUT_S = 5.0
 SEND_TIMEOUT_S = 5.0
 """A client that cannot take a message for this long is dropped, not buffered for."""
 COMMAND_TIMEOUT_S = 2.0
-"""An outer bound on the request. The gatekeeper enforces the TTL itself, before each frame."""
+"""How long a command may take before the request gives up on it. The gatekeeper enforces
+the TTL itself, before each frame. A job already running then gets up to
+``SETTLE_TIMEOUT_S`` more, so a request can last the sum of the two."""
 SETTLE_TIMEOUT_S = 5.0
 """How long a request that ended early waits for a transmit job already running.
 
@@ -206,11 +209,17 @@ def create_app(
         except CommandDenied as exc:
             return _denied(exc)
         except _NotSentError as exc:
-            logger.warning("command %s not sent: %s", command.request_id, exc.reason)
+            logger.warning(
+                "command %s not sent: %s (%s)", command.request_id, exc.reason, exc.__cause__
+            )
             return _error(exc.status, exc.reason, "nothing was sent")
         except TimeoutError:
-            logger.warning("command %s timed out", command.request_id)
-            return _error(504, "timeout", "the outcome is unknown; check the reported state")
+            logger.warning("command %s timed out, outcome unknown", command.request_id)
+            return _error(
+                504,
+                "outcome_unknown",
+                "timed out; the outcome is unknown, check the reported state",
+            )
         except Exception:
             logger.exception("command %s failed in the driver", command.request_id)
             return _error(502, "driver_error", "the outcome is unknown; check the reported state")
@@ -249,9 +258,13 @@ def create_app(
                 await _settle(command, authorized, execution, ended)
             execution.result()
         finally:
-            # Whatever ended the request, its command does not outlive it. Revoking
+            # Whatever ended the request, a command not yet redeemed dies with it. Revoking
             # comes first, before any await, so that a cancelled request is covered too.
-            gatekeeper.revoke(authorized)
+            if not gatekeeper.revoke(authorized) and not execution.done():
+                logger.warning(
+                    "command %s was redeemed and may still be sent after its request ended",
+                    command.request_id,
+                )
             execution.cancel()
             watcher.cancel()
             await asyncio.gather(execution, watcher, return_exceptions=True)
@@ -276,6 +289,8 @@ def create_app(
         if not done:
             gatekeeper.inhibit("a transmit job did not finish after its request ended")
             raise TimeoutError
+        if execution.cancelled():
+            raise RuntimeError("the transmit job was cancelled; the outcome is unknown")
         error = execution.exception()
         if error is None:
             logger.warning(
