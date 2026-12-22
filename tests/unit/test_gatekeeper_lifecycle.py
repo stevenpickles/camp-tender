@@ -336,6 +336,26 @@ def test_outstanding_authorization_dies_even_without_a_failed_redeem(rig: Rig) -
     reason_of(rig.gate.authorize, relabelled)
 
 
+def test_a_revoked_command_is_refused_at_redeem(rig: Rig) -> None:
+    command = rig.gate.authorize(rig.request())
+    assert rig.gate.revoke(command)
+    assert reason_of(rig.gate.redeem, command) is DenyReason.NOT_AUTHORIZED
+    assert not rig.gate.revoke(command), "a second revoke has nothing to take back"
+
+
+def test_revoke_after_redeem_says_the_command_may_have_gone(rig: Rig) -> None:
+    command = rig.gate.authorize(rig.request())
+    rig.gate.redeem(command)
+    assert not rig.gate.revoke(command)
+
+
+def test_revoking_one_command_leaves_the_others(rig: Rig) -> None:
+    first = rig.gate.authorize(rig.request())
+    second = rig.gate.authorize(rig.request())
+    assert rig.gate.revoke(first)
+    assert rig.gate.redeem(second).address == 0x40
+
+
 def test_bus_off_latch_survives_reconnect(rig: Rig) -> None:
     command = rig.gate.authorize(rig.request())
     rig.gate.inhibit("bus-off")

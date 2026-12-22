@@ -375,6 +375,19 @@ class Gatekeeper:
                 log.warning("refused at redeem: %s", denied)
                 raise
 
+    def revoke(self, command: AuthorizedCommand) -> bool:
+        """Take back a command that has not been redeemed. Calling it again does nothing.
+
+        True if the command was still outstanding: redeeming it is now refused. False if it
+        was already redeemed, refused or voided, so it may have been sent.
+        """
+        with self._lock:
+            grant = self._grants.get(id(command))
+            if grant is None or grant.command is not command:
+                return False
+            del self._grants[id(command)]
+            return True
+
     def link_up(self) -> None:
         """The transport connected. Clears a link-loss inhibit, never a latched fault."""
         with self._lock:
