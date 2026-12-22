@@ -1,12 +1,19 @@
 # Releasing
 
-Versions follow [Semantic Versioning](https://semver.org). `version` in
-`pyproject.toml` is the only place the version is written. Before 1.0 the REST,
-WebSocket and MQTT formats may change in a minor release; the changelog says so.
+Versions follow [Semantic Versioning](https://semver.org), written the way
+Python packaging requires ([PEP 440](https://peps.python.org/pep-0440/)).
+`version` in `pyproject.toml` is the only place the version is written. Before
+1.0 the REST, WebSocket and MQTT formats may change in a minor release; the
+changelog says so.
+
+`dev` carries the next version with `.dev0`, such as `0.2.0.dev0`: on the way to
+0.2.0, and sorting before it, so a development build never looks like a release.
+Only a release branch and `main` carry a plain `X.Y.Z`.
 
 1. Branch `release/vX.Y.Z` from `dev`.
-2. Check that `pyproject.toml` says `X.Y.Z`. Close the `Unreleased` section of
-   `CHANGELOG.md` as `## [X.Y.Z] - YYYY-MM-DD`. Check the docs against the code.
+2. Set the version to `X.Y.Z` (`uv version X.Y.Z`, then `uv lock`). Close the
+   `Unreleased` section of `CHANGELOG.md` as `## [X.Y.Z] - YYYY-MM-DD`. Check
+   the docs against the code.
 3. Have Fable review the branch, then open a PR into `main`. Merge it with a
    merge commit once CI is green.
 4. Tag the merge commit on `main` and push the tag:
@@ -23,7 +30,8 @@ WebSocket and MQTT formats may change in a minor release; the changelog says so.
    Then it runs `make check`, builds, and publishes a GitHub release with the
    changelog entry as its notes.
 5. Branch `release/vX.Y.Z-into-dev` from `main`, bump `version` to the next
-   minor, run `uv lock`, and open a PR into `dev`. Do this straight away, so
+   minor with `.dev0` (after 0.1.0, `0.2.0.dev0`), run `uv lock`, and open a PR
+   into `dev`. Do this straight away, so
    that development builds never carry a version that has already shipped.
 
 A hotfix is the same process with `release/vX.Y.Z` branched from `main`.
