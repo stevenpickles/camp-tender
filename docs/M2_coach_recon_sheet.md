@@ -28,6 +28,17 @@ Date: ____________  Location: ____________  Outside temp: ______  Shore / batter
 - [ ] OCTP firmware version, from its settings screen: ____________
 - [ ] BLE pairing: ☐ Connect button, on the panel or on screen ☐ PIN sticker only ☐ both
 - [ ] PIN sticker located. Do not write it here.
+- [ ] Owner's manual and warranty guide: Brinkley publishes editions for ranges of serial numbers (owner's
+      brief). Edition dates that cover this coach: manual ____________ warranty guide ____________ (the serial
+      stays private).
+- [ ] Main controller is a pass-through Unity board? ☐ yes ☐ no ☐ unsure. Marking, for example X4: ____________
+      (owner's brief: pass-through Unity X4. Unverified until seen.)
+- [ ] Its CAN ports: how many ______, pins in each ______ (owner's brief: 2-pin. Unverified until seen.) Photo ☐.
+      Do not unplug them.
+- [ ] Lippert TSB 068-001-2024, "Corrective Action to Fix X4 OneControl Holding Tank Heater Output" (Lippert's
+      bulletin list). Done on this coach? ☐ yes ☐ no ☐ unknown. Ask the dealer or Lippert with the VIN; do not
+      test the output. The owner's brief ties it to an output labelled `LATCH OUT HC`: label seen? ☐ yes ☐ no.
+      Tank heaters are Class C, so this must be known before any write to them is considered.
 
 ## 2. OCTP connectors
 
@@ -147,7 +158,8 @@ Read the BLE name in a phone scanner app or the Hughes app:
 
 Finish the [M0 checklist](M0_safety_checklist.md) first. **All write entities stay disabled.** Run at least 24 h with phones' OneControl
 app closed. This is the number that IDS-CAN has to beat. The Watchdog is not in Home Assistant until M4 (M0
-section 10), so leave its column blank; the Hughes app can be used meanwhile.
+section 10), so leave its column blank; the Hughes app can be used meanwhile. Both together are measured at M4,
+in M0 section 10e.
 
 Start: ____________  End: ____________
 

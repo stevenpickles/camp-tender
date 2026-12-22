@@ -82,8 +82,13 @@ views:
             name: Fresh tank
             secondary_info: last-updated
             tap_action: {action: none}
-          - entity: sensor.todo_m2_onecontrol_grey_tank
-            name: Grey tank
+          # The M2 sheet lists two grey tanks. Delete the second if the coach has one.
+          - entity: sensor.todo_m2_onecontrol_grey_tank_1
+            name: Grey tank 1
+            secondary_info: last-updated
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_onecontrol_grey_tank_2
+            name: Grey tank 2
             secondary_info: last-updated
             tap_action: {action: none}
           - entity: sensor.todo_m2_onecontrol_black_tank

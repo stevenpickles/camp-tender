@@ -62,6 +62,14 @@ without `--privileged`. The gateway is Python asyncio.
   systemd to start a root unit, and so turn listen-only off.
 - The cost: it cannot reset the link either. See the limitation under ADR-4.
 - The Pi has no RTC. Safety timing uses the monotonic clock only.
+- Phase 1 CAN: a Waveshare 2-CH Isolated CAN HAT+ (SKU 27338, two MCP2515). Its MP9447 buck turns 7 to
+  36 V into 5.1 V (owner's brief; check the board). Until it is measured at the Pi's 5 V pins, 1.6 A is
+  our review threshold, not a rating. A 3 to 5 A inline fuse protects the feed.
+  - **Never power the Pi from the HAT and USB-C at once.**
+  - Both CAN channels share one isolated ground, so never connect electrically independent vehicle
+    domains to the two ports.
+  - 120 ohm jumpers on for the bench loopback, off before the HAT goes on the coach. See
+    [M1](M1_bench_qualification.md).
 - Leave the blue USB 3.0 ports empty (2.4 GHz noise). Use Ethernet or 5 GHz Wi-Fi.
 
 **Phase 2 hardware is decided at M6, each part on its own evidence:**
@@ -77,7 +85,16 @@ without `--privileged`. The gateway is Python asyncio.
 **Decision.** Use two community integrations in Home Assistant for telemetry, with
 **every BLE equipment write disabled**:
 
-- `phurth/ha-onecontrol`, v1.0.60 or later
+- `phurth/ha-onecontrol`, v1.0.60 or later. Each of these releases fixed something that matters
+  here, or may once the coach's gateway type is known at M2, so never roll back below v1.0.60
+  (upstream release notes):
+  - v1.0.55, on IDS-CAN (Unity) gateways: after a command from Home Assistant, the wall panel
+    could stay locked out of that device until the gateway was power-cycled. It matters even with
+    writes off, because a rollback would bring the bug back for anyone who turns one on.
+  - v1.0.56: on MyRvLink gateways, an entity could start showing, and switching, a different
+    device after the gateway rebuilt its device table.
+  - v1.0.60: a stalled connection could leave every entity unavailable until Home Assistant
+    restarted.
 - `john-k-mcdowell/My-Hughes-Power-Watchdog`, added at M4, not before
 
 Exact pins and the entity-by-entity lockdown are in
@@ -308,6 +325,9 @@ prove its own silence.
 
 - Galvanically isolated, with a hardware Silent Mode and **no internal 120 ohm resistor** (owner's
   brief; check the Kvaser manual).
+- Timestamps to 50 µs (owner's brief; check the Kvaser manual). Whether Linux records them, or a host
+  timestamp like the HAT's, is to be checked at M1B. Only then can the Leaf be the timing reference
+  when M3 and M5 compare traces.
 - Linux: mainline `kvaser_usb` through SocketCAN. The driver includes the Leaf v3's USB ID (verified
   in `rpi-6.18.y`). **Never install CANlib on the same host.**
 - Windows: CANlib with CanKing 7.

@@ -74,7 +74,7 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_voltage_line_1') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_voltage_line_1')
-             and (now() - states.sensor.todo_m2_watchdog_voltage_line_1.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_voltage_line_1.last_reported).total_seconds() <= 10 }}
         device_class: voltage
         state_class: measurement
         unit_of_measurement: V
@@ -83,7 +83,7 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_voltage_line_2') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_voltage_line_2')
-             and (now() - states.sensor.todo_m2_watchdog_voltage_line_2.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_voltage_line_2.last_reported).total_seconds() <= 10 }}
         device_class: voltage
         state_class: measurement
         unit_of_measurement: V
@@ -92,7 +92,7 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_power_line_1') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_power_line_1')
-             and (now() - states.sensor.todo_m2_watchdog_power_line_1.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_power_line_1.last_reported).total_seconds() <= 10 }}
         device_class: power
         state_class: measurement
         unit_of_measurement: W
@@ -101,7 +101,7 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_power_line_2') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_power_line_2')
-             and (now() - states.sensor.todo_m2_watchdog_power_line_2.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_power_line_2.last_reported).total_seconds() <= 10 }}
         device_class: power
         state_class: measurement
         unit_of_measurement: W
@@ -110,7 +110,7 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_energy') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_energy')
-             and (now() - states.sensor.todo_m2_watchdog_energy.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_energy.last_reported).total_seconds() <= 10 }}
         device_class: energy
         state_class: total_increasing
         unit_of_measurement: kWh
@@ -119,6 +119,11 @@ template:
   # the value is the same. A missing entity counts as stale, so an unfilled
   # placeholder shows a warning instead of a healthy-looking dashboard.
   # The 10 s limit is where the gateway also calls 1 Hz data unavailable.
+  # An age below 0 means the clock stepped back (the Pi has no RTC), and does not
+  # prove the value fresh, so it counts as stale too.
+  # Every live value on the dashboard is checked, both legs: one frozen leg
+  # warns. TODO(M4): if the coach's Watchdog has no line 2 (a 30 A unit), take
+  # the line 2 names out of this list and the dashboard.
   - triggers:
       - trigger: time_pattern
         seconds: "/5"
@@ -129,9 +134,18 @@ template:
         unique_id: camp_tender_shore_power_data_stale
         device_class: problem
         state: >
-          {% set s = states.sensor.todo_m2_watchdog_voltage_line_1 %}
-          {{ s is none or s.state in ['unknown', 'unavailable']
-             or (now() - s.last_reported).total_seconds() > 10 }}
+          {%- set ns = namespace(stale=false) -%}
+          {#- Names without "sensor.": a full entity ID here breaks the template. -#}
+          {%- for name in ['todo_m2_watchdog_voltage_line_1', 'todo_m2_watchdog_current_line_1',
+                           'todo_m2_watchdog_power_line_1', 'todo_m2_watchdog_voltage_line_2',
+                           'todo_m2_watchdog_current_line_2', 'todo_m2_watchdog_power_line_2'] -%}
+            {%- set s = states.sensor[name] -%}
+            {%- if s is none or s.state in ['unknown', 'unavailable']
+                   or not 0 <= (now() - s.last_reported).total_seconds() <= 10 -%}
+              {%- set ns.stale = true -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.stale }}
       - name: Coach data stale
         unique_id: camp_tender_coach_data_stale
         device_class: problem

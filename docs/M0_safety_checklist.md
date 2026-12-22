@@ -62,6 +62,12 @@ gh api repos/phurth/ha-onecontrol/commits/v1.0.62 --jq .sha
 
 - [ ] It prints the commit in the table. **Fail:** the tag was moved. Stop and find out why.
 
+**Never go below v1.0.60,** whether rolling back or pinning an older release while troubleshooting. v1.0.55,
+v1.0.56 and v1.0.60 fixed a wall-panel lockout, entities switching the wrong device, and a stall that left every
+entity unavailable. ADR-3 in [ARCHITECTURE](ARCHITECTURE.md) has the details.
+
+- [ ] The pinned tag is v1.0.60 or later.
+
 ## 4. Install
 
 Do this first, before the first `docker compose up`. Home Assistant gets Bluetooth through a filter that hides the
@@ -288,6 +294,7 @@ Read from the source at v0.14.0 and v0.13.0, which behave the same. No entity se
       the audit, which fails while it is disabled. How checked: ____________
 - [ ] Run the audit **without** `--only`, then the rest of section 6.
 - [ ] Recorder, in 10d.
+- [ ] Both integrations together, in 10e.
 
 On Gen 1, two of these really work (upstream): **Restart After Trip** turns power back on after a fault, and was
 tested only on a 30 A Gen 1. **Reset Energy Counter** clears the kWh total for good.
@@ -334,10 +341,40 @@ an SD card.
 - [ ] The Watchdog's real entity IDs contain `watchdog`. If not, the exclusion misses them: correct the list in
       `configuration.yaml`.
 - [ ] The `todo_m2_watchdog_` names in `configuration.yaml` and `dashboards/camp-tender.yaml` are replaced with the
-      real IDs (`--list` prints them).
+      real IDs (`--list` prints them). In the STALE warning's list the names go **without** `sensor.`.
+- [ ] If the Watchdog has no line 2 (a 30 A unit), the line 2 names are taken out of that list and the dashboard.
+      Otherwise the STALE warning never clears.
 - [ ] A raw Watchdog sensor shows no history. A "(1 min)" sensor does.
 - [ ] Size of `data/homeassistant/home-assistant_v2.db` today: ________ MB. After 24 h: ________ MB.
       **Pass:** it grows by a few MB a day at most.
+
+### 10e. Both integrations together
+
+The M2 soak measured OneControl alone. The Pi's one Bluetooth adapter now holds two connections, so measure again
+before relying on either. All write entities stay disabled, and the phones' OneControl app stays closed.
+
+- [ ] **Watchdog alone, 30 min.** Disable the OneControl integration, so that a Watchdog problem is not blamed on
+      the pair. Watchdog disconnects: ______ Longest gap: ______. Then enable OneControl again.
+- [ ] **Both, at least 24 h.** Start: ____________ End: ____________
+
+| Measure | OneControl | Watchdog |
+| --- | --- | --- |
+| Disconnects | | |
+| Longest gap in data | | |
+| Percent available | | |
+| Needed a restart by hand? How many times | | |
+| Did "unavailable" ever show as 0? | ☐ no ☐ yes | ☐ no ☐ yes |
+
+- [ ] OneControl is about as available as in the M2 soak (M2 section 9): ______ % then, ______ % now.
+      **Fail:** clearly worse. Keep the Watchdog in the Hughes app, and write down what was seen.
+- [ ] The shore power STALE warning appeared only when the Watchdog really dropped out.
+- [ ] **The warning works.** At the end, disable the Watchdog integration. **Pass:** the STALE warning shows within
+      about 15 s, and the "(1 min)" sensors show unavailable from the next minute. Enable it again: the warning
+      clears once data arrives. This removes the entities, so it tests a missing value. A frozen value older
+      than 10 s, and a negative age (the clock stepping back), cannot be forced here: both were checked only
+      in the pinned image, before M0.
+- [ ] OCTP worked normally all through.
+- [ ] Entity audit still clean at the end, without `--only`.
 
 ## Sign-off
 
