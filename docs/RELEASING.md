@@ -56,10 +56,13 @@ release, and says no more than a release does.
 5. When a candidate holds, set the version to `X.Y.Z`, re-date the entry, and go
    on from step 3 of the release.
 
-While a candidate is out, `dev` goes on under its own `[Unreleased]` section,
-which `main` does not have. So after the merge back in release step 5, compare
-`dev`'s `CHANGELOG.md` with the tag's (`git diff vX.Y.Z -- CHANGELOG.md`) and
-move every line that `vX.Y.Z` does not contain up under `[Unreleased]`.
+While a candidate is out, `dev` keeps adding to `[Unreleased]` entries that the
+release branch has already closed as `[X.Y.Z]`. So after the merge back in
+release step 5, compare `dev`'s `CHANGELOG.md` with the tag's
+(`git diff vX.Y.Z -- CHANGELOG.md`). Move every line that `vX.Y.Z` does not
+contain up under `[Unreleased]`, and delete the second copy of each
+cherry-picked fix's lines: `dev`'s `[X.Y.Z]` section must end up identical to
+the tag's.
 
 ## GitHub rules this depends on
 
