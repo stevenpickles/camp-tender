@@ -188,6 +188,20 @@ def test_socketcan_opens_only_the_leaf_even_when_silent() -> None:
     ]
 
 
+def test_the_listener_refuses_when_the_lock_folder_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def denied(self: Path) -> bool:
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "exists", denied)
+    with (
+        pytest.raises(hil.HarnessRefused, match="camp-tender group"),
+        hil.listener_bus("can0", lock_dir=tmp_path, factory=_Listener),
+    ):
+        pytest.fail("opened can0 without looking at the lock")
+
+
 def test_parse_link_reads_the_kernel_mode() -> None:
     details = {
         "ctrlmode": ["LISTEN-ONLY"],

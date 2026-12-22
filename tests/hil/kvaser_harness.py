@@ -185,7 +185,14 @@ def listener_bus(
 ) -> Iterator[can.BusABC]:
     """Open a HAT channel as a listener, holding the lock that makes one process its owner."""
     path = lock_dir / f"{channel}.lock"
-    if not path.exists():
+    try:
+        present = path.exists()
+    except OSError as exc:  # the folder is 2770, so a user outside the group cannot look
+        raise HarnessRefused(
+            f"cannot look in {lock_dir}: {exc}. Is your user in the camp-tender group, "
+            "after a new login? (M1 B0)"
+        ) from exc
+    if not present:
         # Creating it here would give it the wrong owner and mode. tmpfiles makes it (M1 B0).
         raise HarnessRefused(f"{path} does not exist: install the tmpfiles entry (M1 B0)")
     lock = InterfaceLock(path)
