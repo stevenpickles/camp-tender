@@ -6,7 +6,7 @@ import inspect
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import can
 import pytest
@@ -40,6 +40,9 @@ def link(**changes: Any) -> LinkInfo:
 class Factory:
     """Stands in for ``can.Bus`` and records how it was called."""
 
+    opened: ClassVar[list[can.BusABC]] = []
+    """Every node made, so that each test's are closed after it, refused or not."""
+
     def __init__(self, listen_only: bool | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
         self.listen_only = listen_only
@@ -47,7 +50,16 @@ class Factory:
     def __call__(self, **kwargs: Any) -> can.BusABC:
         self.calls.append(kwargs)
         applied = kwargs.get("listen_only") if self.listen_only is None else self.listen_only
-        return hil.MockNetwork().node("x:y", listen_only=bool(applied))
+        node = hil.MockNetwork().node("x:y", listen_only=bool(applied))
+        Factory.opened.append(node)
+        return node
+
+
+@pytest.fixture(autouse=True)
+def _close_factory_nodes() -> Iterator[None]:
+    yield
+    while Factory.opened:
+        Factory.opened.pop().shutdown()
 
 
 @pytest.fixture
@@ -57,7 +69,7 @@ def network(monkeypatch: pytest.MonkeyPatch) -> Iterator[hil.MockNetwork]:
     yield fresh
     # Tests that open nodes directly do not all close them.
     for nodes in fresh.nodes.values():
-        for node in nodes:
+        for node in list(nodes):  # shutdown() takes the node out of this list
             node.shutdown()
 
 
