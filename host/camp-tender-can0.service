@@ -1,0 +1,32 @@
+# Brings up can0, listen-only, at 250 kbit/s. TODO(M1B): fill in CAN0_SPI_DEVICE.
+#
+#   sudo install -m 0755 scripts/can0_listen_only.sh /usr/local/sbin/camp-tender-can0
+#   sudo install -m 0644 host/camp-tender-can0.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now camp-tender-can0
+#
+# There is no unit for can1, on purpose. Both channels share one isolated ground,
+# and nothing on the coach may use the second one. Only the bench script raises it.
+#
+# After a bus-off, can0 stays down (restart-ms 0). Find the cause first, then:
+#   sudo systemctl restart camp-tender-can0
+
+[Unit]
+Description=camp-tender can0 (listen-only, 250 kbit/s)
+BindsTo=sys-subsystem-net-devices-can0.device
+After=sys-subsystem-net-devices-can0.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The SPI device behind the connector labelled CAN_0, like spi<bus>.<chip select>.
+# See 99-can-spi.rules. The placeholder matches nothing, so the unit fails with can0
+# down until this is filled in.
+Environment=CAN0_SPI_DEVICE=TODO_M1B_SPI_DEVICE_OF_CAN_0
+# The script reads the settings back, and leaves can0 down if listen-only is not on.
+# It also explains why one-shot is not set.
+ExecStart=/usr/local/sbin/camp-tender-can0
+ExecStop=/usr/sbin/ip link set can0 down
+# No Restart=: a failure here needs a person.
+
+[Install]
+WantedBy=multi-user.target

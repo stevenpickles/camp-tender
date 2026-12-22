@@ -1,0 +1,32 @@
+# Updates target dev and wait a week after a release before being proposed.
+# Security updates are not delayed.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: uv
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      patch-and-minor: { update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directory: /gateway
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: docker-compose
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

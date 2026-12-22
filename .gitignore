@@ -1,0 +1,31 @@
+# Secrets and local coach configuration
+.env
+*.pem
+*.key
+configs/g3250/allowlist.yaml
+configs/mosquitto/passwd
+configs/mosquitto/acl
+secrets.yaml
+
+# Runtime data and captures (promote a capture to tests/fixtures deliberately)
+/data/
+/captures/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+/dist/
+/build/
+
+# Tools
+.claude/worktrees/
+.claude/settings.local.json
+.idea/
+.vscode/

@@ -1,0 +1,434 @@
+"""The authenticated client API: cached state out, one gated command path in.
+
+A command runs entirely inside its HTTP request: ticket, authorize, transmit. There
+is no queue and no retry. A command not yet redeemed when its request ends is revoked;
+one already redeemed may still reach the bus, and the answer or the log says so.
+Commands are not accepted over the WebSocket.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import secrets
+import time
+from collections.abc import Callable
+from typing import Any
+
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.websockets import WebSocketDisconnect, WebSocketState
+
+from camp_tender.config import validate_token
+from camp_tender.drivers.base import CommandDriver
+from camp_tender.gatekeeper import Gatekeeper
+from camp_tender.models import (
+    CommandAction,
+    CommandDenied,
+    CommandRequest,
+    DenyReason,
+    StateValue,
+)
+from camp_tender.state_store import Delta, Snapshot, StateStore
+
+logger = logging.getLogger(__name__)
+
+HEARTBEAT_S = 1.0
+CLIENT_STALE_AFTER_MS = 3_000
+CLIENT_DISCONNECTED_AFTER_MS = 10_000
+MAX_MESSAGE_BYTES = 4096
+MAX_WS_CLIENTS = 16
+MAX_WS_UNAUTHENTICATED = 4
+AUTH_TIMEOUT_S = 5.0
+SEND_TIMEOUT_S = 5.0
+"""A client that cannot take a message for this long is dropped, not buffered for."""
+COMMAND_TIMEOUT_S = 2.0
+"""How long a command may take before the request gives up on it. The gatekeeper enforces
+the TTL itself, before each frame. A job already running then gets up to
+``SETTLE_TIMEOUT_S`` more, so a request can last the sum of the two."""
+SETTLE_TIMEOUT_S = 5.0
+"""How long a request that ended early waits for a transmit job already running.
+
+Such a job is bounded (a netlink read, a capped drain, a non-blocking send), so one that
+takes longer than this is stuck, and the gatekeeper latches a fault.
+"""
+
+# WebSocket close codes. The 44xx ones are from the range reserved for applications.
+WS_POLICY = 1008
+WS_TOO_BIG = 1009
+WS_TRY_LATER = 1013
+WS_UNAUTHORIZED = 4401
+WS_AUTH_TIMEOUT = 4408
+
+_NO_STORE = {"Cache-Control": "no-store"}
+_FORBIDDEN = frozenset(
+    {
+        DenyReason.NOT_ALLOWLISTED,
+        DenyReason.ACTION_NOT_ALLOWED,
+        DenyReason.CLASS_NOT_WRITABLE,
+        DenyReason.NOT_AUTHORIZED,
+    }
+)
+# Monotonic times mean nothing outside this process, so they never go to a client.
+_INTERNAL = {"last_rx_monotonic", "last_valid_sample_monotonic", "last_change_monotonic"}
+
+
+class _NotSentError(Exception):
+    """The request ended before its command did, and the command was not sent."""
+
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
+
+
+class _Auth:
+    def __init__(self, token: str) -> None:
+        self._token = validate_token(token).encode()
+
+    def matches(self, candidate: object) -> bool:
+        return isinstance(candidate, str) and secrets.compare_digest(
+            candidate.encode("utf-8", "surrogatepass"), self._token
+        )
+
+    def header_matches(self, header: str) -> bool:
+        scheme, _, credentials = header.partition(" ")
+        return scheme.lower() == "bearer" and self.matches(credentials.strip())
+
+
+class _RequireBearer:
+    """Guards every HTTP path but /healthz, unknown ones included, so a new route starts closed.
+
+    WebSockets authenticate in their own handler, because browsers cannot set headers there.
+    """
+
+    def __init__(self, app: ASGIApp, auth: _Auth) -> None:
+        self._app = app
+        self._auth = auth
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] != "/healthz":
+            refusal = self._refusal(Headers(scope=scope))
+            if refusal is not None:
+                await refusal(scope, receive, send)
+                return
+        await self._app(scope, receive, send)
+
+    def _refusal(self, headers: Headers) -> JSONResponse | None:
+        if not self._auth.header_matches(headers.get("authorization", "")):
+            return _error(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+        if "transfer-encoding" in headers:
+            return _error(411, "length_required")
+        length = headers.get("content-length", "0")
+        if not length.isdecimal() or int(length) > MAX_MESSAGE_BYTES:
+            return _error(413, "too_large")
+        return None
+
+
+def _error(
+    status: int, reason: str, detail: str = "", headers: dict[str, str] | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        {"reason": reason, "detail": detail},
+        status_code=status,
+        headers={**_NO_STORE, **(headers or {})},
+    )
+
+
+def _denied(exc: CommandDenied) -> JSONResponse:
+    if exc.reason is DenyReason.RATE_LIMITED:
+        status = 429
+    else:
+        status = 403 if exc.reason in _FORBIDDEN else 409
+    return _error(status, exc.reason.value, exc.detail)
+
+
+def _body(state: Snapshot | Delta) -> dict[str, Any]:
+    return state.model_dump(mode="json", exclude={"records": {"__all__": _INTERNAL}})
+
+
+def _requested(command: CommandRequest) -> StateValue:
+    if command.brightness is not None:
+        return command.brightness
+    return command.action is CommandAction.TURN_ON
+
+
+async def _until_disconnected(request: Request) -> None:
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+def create_app(
+    *,
+    store: StateStore,
+    gatekeeper: Gatekeeper,
+    command_driver: CommandDriver | None,
+    token: str,
+    clock: Callable[[], float] = time.monotonic,
+    heartbeat_s: float = HEARTBEAT_S,
+    auth_timeout_s: float = AUTH_TIMEOUT_S,
+) -> FastAPI:
+    auth = _Auth(token)
+    app = FastAPI(title="camp-tender", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(_RequireBearer, auth=auth)
+
+    def _inhibit_state() -> dict[str, Any]:
+        reason = gatekeeper.inhibit_reason
+        return {"commands_inhibited": reason is not None, "inhibit_reason": reason}
+
+    def _snapshot_body() -> dict[str, Any]:
+        return {**_body(store.snapshot()), **_inhibit_state()}
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, str]:
+        # Always 200: an unhealthy container invites a restart, which would clear the latch.
+        return {"status": "degraded" if gatekeeper.fault_latched else "ok"}
+
+    @app.get("/api/v1/snapshot")
+    async def snapshot() -> JSONResponse:
+        return JSONResponse(_snapshot_body(), headers=_NO_STORE)
+
+    @app.post("/api/v1/command-tickets")
+    async def command_tickets() -> JSONResponse:
+        try:
+            ticket = gatekeeper.issue_ticket()
+        except CommandDenied as exc:
+            return _denied(exc)
+        return JSONResponse(ticket.model_dump(mode="json"), status_code=201, headers=_NO_STORE)
+
+    @app.post("/api/v1/commands")
+    async def commands(command: CommandRequest, request: Request) -> JSONResponse:
+        if command_driver is None or not command_driver.can_transmit:
+            return _error(503, "no_transmitter", "no driver can transmit; nothing was queued")
+        started = clock()
+        try:
+            await _execute(command, request, command_driver)
+        except CommandDenied as exc:
+            return _denied(exc)
+        except _NotSentError as exc:
+            logger.warning(
+                "command %s not sent: %s (%s)", command.request_id, exc.reason, exc.__cause__
+            )
+            return _error(exc.status, exc.reason, "nothing was sent")
+        except TimeoutError:
+            logger.warning("command %s timed out, outcome unknown", command.request_id)
+            return _error(
+                504,
+                "outcome_unknown",
+                "timed out; the outcome is unknown, check the reported state",
+            )
+        except Exception:
+            logger.exception("command %s failed in the driver", command.request_id)
+            return _error(502, "driver_error", "the outcome is unknown; check the reported state")
+        logger.info(
+            "command %s sent: %s %s in %.0f ms",
+            command.request_id,
+            command.action.value,
+            command.logical_device_id,
+            (clock() - started) * 1000,
+        )
+        # Sent is not done. Only telemetry says what the device did.
+        return JSONResponse(
+            {"request_id": str(command.request_id), "status": "transmitted"},
+            status_code=202,
+            headers=_NO_STORE,
+        )
+
+    async def _execute(command: CommandRequest, request: Request, driver: CommandDriver) -> None:
+        authorized = gatekeeper.authorize(command)
+        device = command.logical_device_id
+        tracked = store.get(device) is not None
+        if tracked:
+            store.set_pending(device, command.request_id, _requested(command))
+        execution = asyncio.ensure_future(driver.execute(authorized))
+        watcher = asyncio.create_task(_until_disconnected(request))
+        revoked = False
+        try:
+            ended: _NotSentError | None = None
+            try:
+                async with asyncio.timeout(COMMAND_TIMEOUT_S):
+                    await asyncio.wait({execution, watcher}, return_when=asyncio.FIRST_COMPLETED)
+            except TimeoutError:
+                ended = _NotSentError(504, "timeout")
+            if ended is None and not execution.done():
+                ended = _NotSentError(499, "client_disconnected")
+            if ended is not None:
+                # Taken back before waiting: see _settle.
+                revoked = gatekeeper.revoke(authorized)
+                await _settle(command, execution, ended)
+            execution.result()
+        finally:
+            # Whatever ended the request, a command not yet redeemed dies with it. Revoking
+            # comes first, before any await, so that a cancelled request is covered too.
+            revoked = gatekeeper.revoke(authorized) or revoked
+            if not revoked and not execution.done():
+                # Redeemed, or voided by the gatekeeper: the "redeemed" log line says which.
+                logger.warning(
+                    "command %s could not be revoked and may still be sent after its request ended",
+                    command.request_id,
+                )
+            execution.cancel()
+            watcher.cancel()
+            await asyncio.gather(execution, watcher, return_exceptions=True)
+            if tracked:
+                store.clear_pending(device, command.request_id)
+
+    async def _settle(
+        command: CommandRequest, execution: asyncio.Future[None], ended: _NotSentError
+    ) -> None:
+        """The request ended before its command did, which the caller has just revoked.
+
+        A transmit job already running on the CAN thread cannot be cancelled, so cancelling
+        only its task would let it redeem and send after the answer. Revoked, it is refused
+        at redeem instead, unless it has redeemed already. Waiting for it lets the answer
+        say which.
+        """
+        done, _ = await asyncio.wait({execution}, timeout=SETTLE_TIMEOUT_S)
+        if not done:
+            gatekeeper.inhibit("a transmit job did not finish after its request ended")
+            raise TimeoutError
+        if execution.cancelled():
+            raise RuntimeError("the transmit job was cancelled; the outcome is unknown")
+        error = execution.exception()
+        if error is None:
+            logger.warning(
+                "command %s was redeemed before its request ended (%s), so it was sent",
+                command.request_id,
+                ended.reason,
+            )
+        elif isinstance(error, CommandDenied):
+            raise ended from error
+
+    clients = 0
+    unauthenticated = 0
+
+    @app.websocket("/api/v1/ws")
+    async def ws(websocket: WebSocket) -> None:
+        nonlocal clients, unauthenticated
+        header = websocket.headers.get("authorization")
+        if header is not None and not auth.header_matches(header):
+            await websocket.close(WS_UNAUTHORIZED)
+            return
+        if header is None:
+            if unauthenticated >= MAX_WS_UNAUTHENTICATED:
+                await websocket.close(WS_TRY_LATER)
+                return
+            unauthenticated += 1
+            try:
+                if not await _authenticate(websocket):
+                    return
+            finally:
+                unauthenticated -= 1
+        if clients >= MAX_WS_CLIENTS:
+            await websocket.close(WS_TRY_LATER)
+            return
+        clients += 1
+        try:
+            if header is not None:
+                await websocket.accept()
+            await _serve(websocket)
+        finally:
+            clients -= 1
+
+    async def _authenticate(websocket: WebSocket) -> bool:
+        await websocket.accept()
+        try:
+            async with asyncio.timeout(auth_timeout_s):
+                first = await websocket.receive()
+        except TimeoutError:
+            await _close(websocket, WS_AUTH_TIMEOUT)
+            return False
+        text = first.get("text") or ""
+        if len(text) > MAX_MESSAGE_BYTES:
+            await _close(websocket, WS_TOO_BIG)
+            return False
+        try:
+            message = json.loads(text)
+        except (ValueError, RecursionError):
+            message = None
+        if (
+            isinstance(message, dict)
+            and message.get("type") == "auth"
+            and auth.matches(message.get("token"))
+        ):
+            return True
+        await _close(websocket, WS_UNAUTHORIZED)
+        return False
+
+    async def _serve(websocket: WebSocket) -> None:
+        # This socket only sends, so any incoming message ends it, a disconnect included.
+        receiver = asyncio.ensure_future(websocket.receive())
+        sender = asyncio.create_task(_send_state(websocket))
+        try:
+            await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            sender.cancel()
+            receiver.cancel()
+            results = await asyncio.gather(sender, receiver, return_exceptions=True)
+        for result in results:
+            # TimeoutError is an OSError: a client that stopped reading.
+            if isinstance(result, Exception) and not isinstance(
+                result, WebSocketDisconnect | OSError
+            ):
+                logger.error("websocket failed", exc_info=result)
+        await _close(websocket, WS_POLICY)
+
+    async def _send(websocket: WebSocket, kind: str, body: dict[str, Any]) -> None:
+        async with asyncio.timeout(SEND_TIMEOUT_S):
+            await websocket.send_json({"type": kind, **body})
+
+    async def _send_state(websocket: WebSocket) -> None:
+        # Subscribe first: a change between the two would otherwise be lost.
+        with store.subscribe() as subscription:
+            await _send(
+                websocket,
+                "hello",
+                {
+                    "boot_id": store.boot_id,
+                    "heartbeat_ms": round(heartbeat_s * 1000),
+                    "stale_after_ms": CLIENT_STALE_AFTER_MS,
+                    "disconnected_after_ms": CLIENT_DISCONNECTED_AFTER_MS,
+                    **_inhibit_state(),
+                },
+            )
+            current = _snapshot_body()
+            await _send(websocket, "snapshot", current)
+            revision = current["revision"]
+            loop = asyncio.get_running_loop()
+            next_beat = loop.time() + heartbeat_s
+            while True:
+                if loop.time() >= next_beat:
+                    next_beat = loop.time() + heartbeat_s
+                    store.age()
+                    # Repeated here because it can change after hello, with no state delta.
+                    beat = {"boot_id": store.boot_id, "revision": revision, **_inhibit_state()}
+                    await _send(websocket, "heartbeat", beat)
+                try:
+                    async with asyncio.timeout_at(next_beat):
+                        delta = await subscription.get()
+                except TimeoutError:
+                    continue
+                if delta is not None and delta.revision <= revision:
+                    continue
+                if delta is None or delta.prev_revision != revision:
+                    await _send(websocket, "resync", {"reason": "overflow"})
+                    current = _snapshot_body()
+                    await _send(websocket, "snapshot", current)
+                    revision = current["revision"]
+                    continue
+                await _send(websocket, "delta", _body(delta))
+                revision = delta.revision
+
+    async def _close(websocket: WebSocket, code: int) -> None:
+        if WebSocketState.DISCONNECTED in (websocket.client_state, websocket.application_state):
+            return
+        try:
+            async with asyncio.timeout(1.0):
+                await websocket.close(code)
+        except (RuntimeError, OSError, WebSocketDisconnect):
+            logger.debug("websocket was already gone")
+
+    return app

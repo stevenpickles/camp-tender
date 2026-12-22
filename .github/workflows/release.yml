@@ -1,0 +1,75 @@
+# Tagged releases. See docs/RELEASING.md.
+#
+# The tag must be on main and must match pyproject.toml, so a mistagged release
+# fails here instead of shipping something that misreports its own version.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  release:
+    name: build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the release and upload its assets
+      checks: read # confirm the CI gate passed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Check the tag against main and pyproject.toml
+        run: |
+          # First parents only: a commit that merely came in through a merged
+          # branch was never what main looked like.
+          git rev-list --first-parent origin/main > "$RUNNER_TEMP/main-commits"
+          grep -qx "$GITHUB_SHA" "$RUNNER_TEMP/main-commits" || {
+            echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1; }
+          version="$(uv version --short --frozen)"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::tag $GITHUB_REF_NAME but pyproject.toml says $version"; exit 1; }
+
+      # CI covers what this job does not repeat: vcan, the real broker, arm64 and
+      # the dependency audit. Not finished yet? Wait, then re-run this job.
+      - name: Require a green CI gate on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gates="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=gate" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion // "pending"] | unique | join(",")')"
+          [ "$gates" = success ] || {
+            echo "::error::CI gate on $GITHUB_SHA is '${gates:-missing}', not success"; exit 1; }
+
+      - run: uv sync
+      - run: make check
+      - run: make compose-check
+
+      - name: Extract the changelog entry
+        run: python3 scripts/release_notes.py "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+
+      - name: Build
+        run: |
+          uv build
+          git archive --format=tar.gz --prefix="camp-tender-$GITHUB_REF_NAME/" \
+            -o "dist/camp-tender-$GITHUB_REF_NAME-deploy.tar.gz" "$GITHUB_SHA"
+          cd dist && sha256sum -- *.whl *.tar.gz > SHA256SUMS
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "camp-tender $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            dist/*.whl dist/*.tar.gz dist/SHA256SUMS

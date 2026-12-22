@@ -1,0 +1,19 @@
+# Copy to configs/mosquitto/acl (gitignored; see .env.example).
+# With an ACL file, everything not listed is denied.
+#
+# `write` is publish-only and `read` is subscribe-only. No account may do both,
+# and there is no command topic for either to use.
+
+# The gateway: its own telemetry, and discovery for read-only entity types only.
+# Without homeassistant/switch, light, button and so on, it cannot create a
+# control in Home Assistant even by mistake.
+user camp-tender
+topic write camp-tender/#
+topic write homeassistant/sensor/#
+topic write homeassistant/binary_sensor/#
+
+# Home Assistant: reads both, publishes nothing. Its birth message to
+# homeassistant/status is dropped, which is fine: nothing listens for it.
+user homeassistant
+topic read camp-tender/#
+topic read homeassistant/#

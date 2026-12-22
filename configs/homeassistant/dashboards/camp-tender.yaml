@@ -1,0 +1,107 @@
+# Read-only starter dashboard. Every card is a display: no toggles, buttons,
+# covers or climate cards, and every tap action is `none`.
+#
+# UNVERIFIED_UNTIL_M2: `todo_m2_...` entity IDs are placeholders and show as
+# "Entity not found" until replaced. TODO(M2): list the real ones with
+# `sudo python3 scripts/ha_entity_audit.py --list`. The Watchdog's come at M4,
+# so until then its entities show "Entity not found", under the STALE warning.
+
+title: Camp Tender
+views:
+  - title: Overview
+    path: overview
+    icon: mdi:caravan
+    cards:
+      # Shown unless the check says "off", so an unknown or missing check warns too.
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: binary_sensor.shore_power_data_stale
+            state_not: "off"
+        card:
+          type: markdown
+          content: >
+            ## ⚠ Shore power data is STALE or unavailable
+
+            Do not trust the shore power values below. Check the Watchdog itself.
+      - type: conditional
+        conditions:
+          - condition: state
+            entity: binary_sensor.coach_data_stale
+            state_not: "off"
+        card:
+          type: markdown
+          content: >
+            ## ⚠ Coach data is STALE or unavailable
+
+            Do not trust the coach values below. Use the wall panel.
+
+      - type: entities
+        title: Data health
+        entities:
+          - entity: binary_sensor.shore_power_data_stale
+            name: Shore power data
+            secondary_info: last-changed
+            tap_action: {action: none}
+          - entity: binary_sensor.coach_data_stale
+            name: Coach data
+            secondary_info: last-changed
+            tap_action: {action: none}
+
+      - type: glance
+        title: Shore power (live)
+        columns: 3
+        entities:
+          - entity: sensor.todo_m2_watchdog_voltage_line_1
+            name: L1 volts
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_watchdog_current_line_1
+            name: L1 amps
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_watchdog_power_line_1
+            name: L1 watts
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_watchdog_voltage_line_2
+            name: L2 volts
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_watchdog_current_line_2
+            name: L2 amps
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_watchdog_power_line_2
+            name: L2 watts
+            tap_action: {action: none}
+
+      - type: entities
+        title: Coach (read-only)
+        entities:
+          - entity: sensor.todo_m2_onecontrol_system_voltage
+            name: Battery voltage
+            secondary_info: last-updated
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_onecontrol_fresh_tank
+            name: Fresh tank
+            secondary_info: last-updated
+            tap_action: {action: none}
+          # The M2 sheet lists two grey tanks. Delete the second if the coach has one.
+          - entity: sensor.todo_m2_onecontrol_grey_tank_1
+            name: Grey tank 1
+            secondary_info: last-updated
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_onecontrol_grey_tank_2
+            name: Grey tank 2
+            secondary_info: last-updated
+            tap_action: {action: none}
+          - entity: sensor.todo_m2_onecontrol_black_tank
+            name: Black tank
+            secondary_info: last-updated
+            tap_action: {action: none}
+
+      # From the one-minute copies: the raw entities have no history.
+      - type: history-graph
+        title: Shore power, last 24 h
+        hours_to_show: 24
+        entities:
+          - entity: sensor.shore_line_1_power_1_min
+            name: L1
+          - entity: sensor.shore_line_2_power_1_min
+            name: L2

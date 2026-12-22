@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "camp-tender"
+version = "0.1.0"
+description = "Local RV telemetry and control gateway with a default-deny safety gatekeeper"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "aiomqtt>=2.5.1,<3",
+    "fastapi==0.168.3",
+    "pydantic>=2,<3",
+    "python-can==4.7.0",
+    "pyyaml>=6,<7",
+    "uvicorn==0.58.0",
+    "websockets>=13",
+]
+
+[project.scripts]
+camp-tender = "camp_tender.main:run"
+camp-tenderctl = "camp_tender.cli:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28,<1",
+    "mypy>=2,<3",
+    "pytest==9.2.0",
+    "pytest-asyncio>=1.4,<2",
+    "pytest-xdist>=3.6,<4",
+    "ruff>=0.17,<0.18",
+    "types-pyyaml>=6,<7",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["gateway/src/camp_tender"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "PT", "RUF", "S", "SIM", "UP", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "gateway/src"
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers --import-mode=importlib"
+pythonpath = ["."]
+markers = [
+    "vcan: needs a Linux vcan0 interface",
+    "hil: needs real CAN hardware; never runs by default",
+]
