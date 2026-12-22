@@ -13,7 +13,8 @@
 # error counter may move.
 #
 # On any exit both links go down first, which discards a frame still being retried
-# (the driver has no one-shot mode), and only then is can0 set back to listen-only.
+# (the driver has no one-shot mode), and only then is can0 set back to listen-only,
+# by restarting camp-tender-can0 (M1 B0), which also checks can0's SPI device.
 
 set -euo pipefail
 export LC_ALL=C
@@ -21,8 +22,6 @@ export LC_ALL=C
 readonly LOCK=/run/camp-tender/can0.lock
 readonly BITRATE=250000
 readonly QUIET_SECONDS=5
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-readonly here
 
 die() { echo "bench_can_loopback: $*" >&2; exit 1; }
 
@@ -46,6 +45,9 @@ done
 for iface in can0 can1; do
     [ -e "/sys/class/net/$iface" ] || die "no $iface"
 done
+# Checked before anything changes, because the exit puts can0 back through this unit.
+systemctl cat camp-tender-can0 > /dev/null 2>&1 \
+    || die "camp-tender-can0 is not installed; do M1 B0 first"
 
 # The gateway and camp-tenderctl take the same lock. Append mode does not truncate it.
 exec 9>> "$LOCK" || die "cannot open $LOCK (see host/camp-tender.tmpfiles.conf)"
@@ -65,8 +67,12 @@ restore() {
             status=1
         }
     done
-    # Leaves can0 down if it cannot confirm listen-only.
-    "$here/can0_listen_only.sh" || status=1
+    # Through the unit, which carries CAN0_SPI_DEVICE, so a swapped can0/can1 is still
+    # caught. The script leaves can0 down if it cannot confirm listen-only.
+    systemctl restart camp-tender-can0 || {
+        echo "bench_can_loopback: camp-tender-can0 failed; can0 is left down" >&2
+        status=1
+    }
     exit "$status"
 }
 trap restore EXIT
