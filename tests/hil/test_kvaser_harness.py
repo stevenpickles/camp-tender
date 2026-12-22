@@ -51,10 +51,14 @@ class Factory:
 
 
 @pytest.fixture
-def network(monkeypatch: pytest.MonkeyPatch) -> hil.MockNetwork:
+def network(monkeypatch: pytest.MonkeyPatch) -> Iterator[hil.MockNetwork]:
     fresh = hil.MockNetwork()
     monkeypatch.setattr(hil, "MOCK_NETWORK", fresh)
-    return fresh
+    yield fresh
+    # Tests that open nodes directly do not all close them.
+    for nodes in fresh.nodes.values():
+        for node in nodes:
+            node.shutdown()
 
 
 def bench(**changes: Any) -> HarnessConfig:
