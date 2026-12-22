@@ -403,7 +403,8 @@ curl -s http://127.0.0.1:8099/healthz
 ### B5. 100,000 frames
 
 **First, the script.** It checks both directions and compares every frame. Stop the gateway. Power off, unplug the Leaf, power on. can0
-leaves listen-only and transmits while it runs, so **nothing but can0 and can1 may be on the bus**.
+leaves listen-only and transmits while it runs, so **nothing but can0 and can1 may be on the bus**. It puts can0 back by restarting
+`camp-tender-can0`, so that must be active, with the installed script up to date (B0).
 
 ```
 sudo scripts/bench_can_loopback.sh --bench-not-connected-to-the-coach

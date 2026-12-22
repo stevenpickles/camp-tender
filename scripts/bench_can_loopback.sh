@@ -46,8 +46,9 @@ for iface in can0 can1; do
     [ -e "/sys/class/net/$iface" ] || die "no $iface"
 done
 # Checked before anything changes, because the exit puts can0 back through this unit.
-systemctl cat camp-tender-can0 > /dev/null 2>&1 \
-    || die "camp-tender-can0 is not installed; do M1 B0 first"
+# Active means its script has checked can0's SPI device and listen-only (M1 B0).
+systemctl is-active --quiet camp-tender-can0 \
+    || die "camp-tender-can0 is not active; finish M1 B0 and start it first"
 
 # The gateway and camp-tenderctl take the same lock. Append mode does not truncate it.
 exec 9>> "$LOCK" || die "cannot open $LOCK (see host/camp-tender.tmpfiles.conf)"
@@ -67,10 +68,18 @@ restore() {
             status=1
         }
     done
-    # Through the unit, which carries CAN0_SPI_DEVICE, so a swapped can0/can1 is still
-    # caught. The script leaves can0 down if it cannot confirm listen-only.
+    # Listen-only again while down, so that if the unit fails below, bringing can0 up
+    # by hand cannot transmit.
+    ip link set can0 type can bitrate "$BITRATE" restart-ms 0 listen-only on || {
+        echo "bench_can_loopback: could NOT set can0 back to listen-only" >&2
+        status=1
+    }
+    # Then through the unit, which carries CAN0_SPI_DEVICE, so a swapped can0/can1 is
+    # still caught. Its script leaves can0 down if it cannot confirm listen-only.
     systemctl restart camp-tender-can0 || {
-        echo "bench_can_loopback: camp-tender-can0 failed; can0 is left down" >&2
+        echo "bench_can_loopback: camp-tender-can0 failed. Its log:" >&2
+        journalctl -u camp-tender-can0 -n 20 --no-pager >&2 || true
+        ip -details link show can0 >&2 || true
         status=1
     }
     exit "$status"
