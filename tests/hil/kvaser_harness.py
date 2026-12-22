@@ -184,13 +184,19 @@ def listener_bus(
     factory: Callable[..., can.BusABC] = can.Bus,
 ) -> Iterator[can.BusABC]:
     """Open a HAT channel as a listener, holding the lock that makes one process its owner."""
-    lock = InterfaceLock(lock_dir / f"{channel}.lock")
+    path = lock_dir / f"{channel}.lock"
+    if not path.exists():
+        # Creating it here would give it the wrong owner and mode. tmpfiles makes it (M1 B0).
+        raise HarnessRefused(f"{path} does not exist: install the tmpfiles entry (M1 B0)")
+    lock = InterfaceLock(path)
     try:
         lock.acquire()
     except LockHeldError as exc:
-        raise HarnessRefused(
-            f"{exc}. Stop the gateway first: docker compose --profile can stop camp-tender"
-        ) from exc
+        if "another process holds" in str(exc):
+            hint = "Stop the gateway first: docker compose --profile can stop camp-tender"
+        else:
+            hint = "Is your user in the camp-tender group, after a new login? (M1 B0)"
+        raise HarnessRefused(f"{exc}. {hint}") from exc
     try:
         bus = factory(interface="socketcan", channel=channel)
         try:

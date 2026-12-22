@@ -368,6 +368,7 @@ class _Listener:
 
 def test_the_listener_refuses_while_the_gateway_holds_the_lock(tmp_path: Path) -> None:
     """One process owns can0: the bench test must not open it beside the gateway."""
+    (tmp_path / "can0.lock").touch()  # tmpfiles makes it on the Pi
     gateway = InterfaceLock(tmp_path / "can0.lock")
     gateway.acquire()
     try:
@@ -380,7 +381,25 @@ def test_the_listener_refuses_while_the_gateway_holds_the_lock(tmp_path: Path) -
         gateway.release()
 
 
+def test_the_listener_refuses_without_the_lock_file_tmpfiles_makes(tmp_path: Path) -> None:
+    """Made here, it would have the wrong owner and mode for the gateway's user."""
+    with (
+        pytest.raises(hil.HarnessRefused, match="tmpfiles"),
+        hil.listener_bus("can1", lock_dir=tmp_path, factory=_Listener),
+    ):
+        pytest.fail("opened a channel with no lock file")
+    assert not (tmp_path / "can1.lock").exists()
+
+
+def test_bench_paths_open_the_hat_only_through_the_locked_listener() -> None:
+    """Opening can0 directly would skip the lock again, with every test above still green."""
+    here = Path(__file__).parent
+    for name in ("test_bench.py", "kvaser_harness.py"):
+        assert "can.Bus(" not in (here / name).read_text(encoding="utf-8"), name
+
+
 def test_the_listener_holds_the_lock_while_open_and_releases_it(tmp_path: Path) -> None:
+    (tmp_path / "can0.lock").touch()
     with hil.listener_bus("can0", lock_dir=tmp_path, factory=_Listener) as bus:
         assert isinstance(bus, _Listener)
         assert bus.kwargs == {"interface": "socketcan", "channel": "can0"}
