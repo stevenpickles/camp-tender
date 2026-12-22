@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def entry(changelog: str, version: str) -> str:
-    version = re.sub(r"rc[1-9]\d*$", "", version)
+    version = re.sub(r"rc[1-9][0-9]*$", "", version)
     match = re.search(
         rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |\Z)",
         changelog,

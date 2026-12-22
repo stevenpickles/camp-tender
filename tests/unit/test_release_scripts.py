@@ -79,6 +79,8 @@ def test_a_release_belongs_on_main_and_a_candidate_on_its_release_branch(
         "0.2.0",
         "v0.2.0rc1-fix",
         "v0.2.0\n",
+        "v0.1.1\u0663",  # an Arabic-Indic digit
+        "v0.2.0rc1\u0663",
     ],
 )
 def test_any_other_tag_is_refused(tag: ModuleType, name: str) -> None:

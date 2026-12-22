@@ -11,7 +11,8 @@ import re
 import sys
 
 TAG = re.compile(
-    r"v(?P<base>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:rc(?P<rc>[1-9]\d*))?"
+    r"v(?P<base>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:rc(?P<rc>[1-9]\d*))?",
+    re.ASCII,  # \d would match any Unicode digit
 )
 
 

@@ -34,11 +34,13 @@ jobs:
         id: tag
         run: |
           read -r kind branch <<< "$(python3 scripts/release_tag.py "$GITHUB_REF_NAME")"
-          [ -n "$branch" ] || exit 1
+          [ -n "$branch" ] || {
+            echo "::error::$GITHUB_REF_NAME is not a release or candidate tag"; exit 1; }
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           # First parents only: a commit that merely came in through a merged
           # branch was never what the branch looked like.
-          git rev-list --first-parent "origin/$branch" > "$RUNNER_TEMP/branch-commits" || {
+          # The full ref: a tag named origin/main would win over the branch.
+          git rev-list --first-parent "refs/remotes/origin/$branch" > "$RUNNER_TEMP/branch-commits" || {
             echo "::error::$GITHUB_REF_NAME needs the branch $branch, which is not there"; exit 1; }
           grep -qx "$GITHUB_SHA" "$RUNNER_TEMP/branch-commits" || {
             echo "::error::$GITHUB_REF_NAME is not a commit of $branch"; exit 1; }
