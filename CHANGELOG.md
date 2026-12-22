@@ -22,11 +22,12 @@ Notable changes to camp-tender. The format follows
 
 ### Security
 
-- A command whose request ends early, by a disconnect or the timeout, is revoked, and
-  the answer says whether it was sent. Before, a transmit job already running could
-  send after the 499 or 504.
-- Request IDs are kept only for requests that carry an issued ticket, so junk cannot
-  fill the ID memory and refuse every command until a restart.
+- A command whose request ends early, by a disconnect, the timeout or a cancelled
+  handler, is revoked. The answer, or the log, says whether it was sent. Before, a
+  transmit job already running could send after the 499 or 504.
+- Request IDs are kept only for requests that carry an issued ticket and pass the rate
+  limit. Junk filled the ID memory in about a minute, refusing every command until a
+  restart; it now takes over 5 hours.
 - The allowlist refuses never-writable raw device types (slide or awning motor,
   generator, leveler) at startup, whatever class the entry claims.
 - A value whose age is negative or not a number is unavailable, not valid.
