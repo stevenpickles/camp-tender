@@ -130,6 +130,48 @@ def test_empty_registry_is_not_a_pass(audit: Any, tmp_path: Path) -> None:
     assert run(audit, tmp_path, only_one, None, "--only", "ha_onecontrol") == 0
 
 
+@pytest.mark.parametrize("parent", ["config_entry", "device"])
+def test_an_entity_disabled_only_through_its_parent_counts_as_enabled(
+    audit: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str], parent: str
+) -> None:
+    """Home Assistant enables it again with the device or integration (pinned 2026.12.3)."""
+    relay = watchdog("switch.power_relay", "relay") | {"disabled_by": parent}
+    entities = [*(e for e in CLEAN if e["entity_id"] != "switch.power_relay"), relay]
+    assert run(audit, tmp_path, entities) == 1
+    out = capsys.readouterr().out
+    assert "switch.power_relay" in out
+    assert "Disable the entity itself" in out
+    # Read-only entities disabled the same way are no problem.
+    sensor = watchdog("sensor.l2_power", "l2_power") | {"disabled_by": parent}
+    assert run(audit, tmp_path, [*CLEAN, sensor]) == 0
+
+
+def test_a_disabled_integration_cannot_pass(audit: Any, tmp_path: Path) -> None:
+    """With the integration disabled, every entity is, so nothing would be found."""
+    entries = configured()
+    entries[0]["disabled_by"] = "user"
+    disabled = [
+        entity | {"disabled_by": "config_entry"} if entity["disabled_by"] is None else entity
+        for entity in CLEAN
+    ]
+    assert run(audit, tmp_path, disabled, entries) == 1
+    assert run(audit, tmp_path, CLEAN, entries) == 1
+    only = ("--only", "ha_onecontrol")
+    assert run(audit, tmp_path, CLEAN, entries, *only) == 1
+    # An entity the user disabled stays disabled when the integration comes back.
+    assert run(audit, tmp_path, CLEAN) == 0
+
+
+def test_list_says_which_entities_come_back(
+    audit: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    relay = watchdog("switch.relay_2", "relay") | {"disabled_by": "device"}
+    run(audit, tmp_path, [*CLEAN, relay], None, "--list")
+    out = capsys.readouterr().out
+    assert "disabled by its device only switch.relay_2" in out
+    assert "disabled switch.generator" in out
+
+
 def test_settings_that_could_undo_the_lockdown_fail(audit: Any, tmp_path: Path) -> None:
     assert run(audit, tmp_path, CLEAN, configured(pref_disable_new_entities=False)) == 1
     covers = configured(options={"enable_hold_cover_control": True})
@@ -180,6 +222,7 @@ def test_other_integrations_are_listed_not_passed_silently(
         other("brand_new_domain.thing", "something"),
         other("sensor.soc", "victron_mqtt"),
         other("switch.off", "mqtt", disabled_by="user"),
+        other("switch.comes_back", "mqtt", disabled_by="device"),
     ]
     assert run(audit, tmp_path, entities) == 0
     out = capsys.readouterr().out
@@ -188,10 +231,11 @@ def test_other_integrations_are_listed_not_passed_silently(
     assert "cover.slide [myrv]" in listed
     assert "button.hidden [esphome]" in listed, "a hidden entity can still be called"
     assert "brand_new_domain.thing [something]" in listed
+    assert "switch.comes_back [mqtt]" in listed, "its device would enable it again"
     assert "sensor.soc" not in out
     assert "switch.off" not in out
     assert "PASS for OneControl and Hughes Power Watchdog only" in out
-    assert "review by hand: 4" in out.splitlines()[-1]
+    assert "review by hand: 5" in out.splitlines()[-1]
 
     # Neither a real problem nor a partial audit is hidden by the list.
     assert run(audit, tmp_path, [*entities, onecontrol("cover.x", "cover_0009")]) == 1

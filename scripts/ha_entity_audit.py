@@ -134,6 +134,16 @@ def write_reason(entity: Mapping[str, Any]) -> str | None:
     return f"unknown writable {domain} entity: not in the source this script was written for"
 
 
+# Home Assistant re-derives these when the device or integration is enabled again, so the
+# entity comes back with it (RegistryEntryDisabler, homeassistant/helpers/entity_registry.py).
+INHERITED_DISABLERS = frozenset({"config_entry", "device"})
+
+
+def _stays_disabled(entity: Mapping[str, Any]) -> bool:
+    """Disabled in its own right, not only because its device or integration is."""
+    return entity.get("disabled_by") not in (None, *INHERITED_DISABLERS)
+
+
 def _is_ours(name: object) -> bool:
     return isinstance(name, str) and LOOKALIKE.search(name) is not None
 
@@ -165,6 +175,11 @@ def audit(
 
     for entry in entries:
         label = NAMES.get(entry["domain"], entry["domain"])
+        if entry.get("disabled_by") is not None:
+            problems.append(
+                f"{label}: the integration is disabled. Enable it, then audit again: enabling it"
+                " also enables every entity it disabled"
+            )
         if entry.get("pref_disable_new_entities") is not True:
             problems.append(f"{label}: turn OFF 'Enable newly added entities' in System options")
         options = entry.get("options")
@@ -180,7 +195,7 @@ def audit(
     unused = set(allowed_lights)
     for entity in ours:
         # A hidden entity can still be called, so only disabling one counts.
-        if entity.get("disabled_by") is not None:
+        if _stays_disabled(entity):
             continue
         reason = write_reason(entity)
         if reason is None:
@@ -195,6 +210,13 @@ def audit(
             unused.discard(unique_id)
             notes.append(f"allowed on request: {entity_id} [{unique_id}]")
             continue
+        inherited = entity.get("disabled_by")
+        if inherited is not None:
+            problems.append(
+                f"disabled only through its {inherited.replace('_', ' ')}, which re-enables it:"
+                f" {entity_id} [{unique_id}] {reason}. Disable the entity itself"
+            )
+            continue
         problems.append(f"enabled: {entity_id} [{unique_id}] {reason}")
     problems.extend(
         f"--allow-light {unique_id} matches no enabled OneControl light with a stable ID"
@@ -204,7 +226,7 @@ def audit(
         f"{entity.get('entity_id')} [{entity.get('platform')}]"
         for entity in entities
         if not _is_ours(entity.get("platform"))
-        and entity.get("disabled_by") is None
+        and not _stays_disabled(entity)
         and str(entity.get("entity_id")).partition(".")[0] not in PASSIVE_DOMAINS
     )
     return Audit(tuple(problems), tuple(notes), tuple(not_checked))
@@ -258,7 +280,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.list:
         for entity in sorted(entities, key=lambda item: str(item.get("entity_id"))):
             if _is_ours(entity.get("platform")):
-                state = "disabled" if entity.get("disabled_by") is not None else "ENABLED"
+                if _stays_disabled(entity):
+                    state = "disabled"
+                elif entity.get("disabled_by") is None:
+                    state = "ENABLED"
+                else:
+                    state = f"disabled by its {entity['disabled_by'].replace('_', ' ')} only"
                 print(f"{state:8} {entity['entity_id']}  [{entity.get('unique_id')}]")
     for note in result.notes:
         print(f"note: {note}")
