@@ -31,6 +31,25 @@ A hotfix is the same process with `release/vX.Y.Z` branched from `main`.
 A release says that the software passed its checks. It does not say the coach
 hardware is validated: that is what the M1 to M6 gates record.
 
+## Release candidates
+
+A candidate is a fixed build for a hardware session, so that every gate record
+names an exact build. It is published as a pre-release, never as the latest
+release, and says no more than a release does.
+
+1. Cut `release/vX.Y.Z` from `dev` and close the changelog entry, as in steps 1
+   and 2, but set the version to `X.Y.ZrcN`: `uv version 0.2.0rc1`, then
+   `uv lock`. Spell it the PEP 440 way: `0.2.0rc1`, never `0.2.0-rc.1`.
+2. Have Fable review the branch, push it, and wait for CI's `gate` on its head.
+3. Tag that commit `vX.Y.ZrcN` and push the tag. The workflow refuses a
+   candidate that is not a first-parent commit of `release/vX.Y.Z`, whose
+   `pyproject.toml` or `uv.lock` says another version, or that has no green
+   `gate`. Its notes are the `X.Y.Z` entry.
+4. A problem found on hardware is fixed on `dev` through a feature PR as usual.
+   Merge `dev` into the release branch, set `rcN+1`, and repeat from step 2.
+5. When a candidate holds, set the version to `X.Y.Z`, date the entry, and go on
+   from step 3 of the release.
+
 ## GitHub rules this depends on
 
 A tag runs the workflow file from the commit it points at, so the checks above
@@ -42,3 +61,5 @@ repository's rules have to:
 - **Tags `v*`:** restrict updates and deletions, and block force pushes, so a
   published version never moves. Restrict creation to the owner if anyone else
   is ever given write access.
+  This matters more for candidates: they are built from a release branch, which
+  no pull request protects.
