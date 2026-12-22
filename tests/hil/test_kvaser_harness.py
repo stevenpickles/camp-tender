@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
@@ -167,15 +168,23 @@ def test_socketcan_refuses_a_link_in_the_wrong_mode(
     assert factory.calls == []
 
 
-def test_socketcan_opens_a_listen_only_link_from_any_driver() -> None:
+def test_socketcan_opens_only_the_leaf_even_when_silent() -> None:
+    """A HAT channel has one owner. Sniffing can0 here would bypass its lock."""
     factory = Factory()
+    with pytest.raises(HarnessRefused, match="camp-tenderctl capture"):
+        hil.open_bus(
+            HarnessConfig(Backend.SOCKETCAN, "can0"),
+            factory=factory,
+            link_reader=lambda _: link(listen_only=True, driver="mcp251x"),
+        )
+    assert factory.calls == []
     hil.open_bus(
-        HarnessConfig(Backend.SOCKETCAN, "can0"),
+        HarnessConfig(Backend.SOCKETCAN, "can2"),
         factory=factory,
-        link_reader=lambda _: link(listen_only=True, driver="mcp251x"),
+        link_reader=lambda _: link(listen_only=True),
     )
     assert factory.calls == [
-        {"interface": "socketcan", "channel": "can0", "receive_own_messages": False}
+        {"interface": "socketcan", "channel": "can2", "receive_own_messages": False}
     ]
 
 
@@ -395,7 +404,8 @@ def test_bench_paths_open_the_hat_only_through_the_locked_listener() -> None:
     """Opening can0 directly would skip the lock again, with every test above still green."""
     here = Path(__file__).parent
     for name in ("test_bench.py", "kvaser_harness.py"):
-        assert "can.Bus(" not in (here / name).read_text(encoding="utf-8"), name
+        text = (here / name).read_text(encoding="utf-8")
+        assert not re.search(r"\bBus\(|import Bus\b", text), name
 
 
 def test_the_listener_holds_the_lock_while_open_and_releases_it(tmp_path: Path) -> None:

@@ -219,7 +219,15 @@ def open_bus(
         raise HarnessRefused("transmit needs --bench-ack with the documented bench phrase")
     bus: can.BusABC
     if config.backend is Backend.SOCKETCAN:
-        check_link(config, link_reader(config.channel))
+        found = link_reader(config.channel)
+        if found.driver != KVASER_LINUX_DRIVER:
+            # A HAT channel has one owner, which takes its lock. Read one with
+            # camp-tenderctl capture, which takes the lock too.
+            raise HarnessRefused(
+                f"{config.channel} is driven by {found.driver}, not {KVASER_LINUX_DRIVER}. "
+                "The harness opens only the Leaf; use camp-tenderctl capture for a HAT channel"
+            )
+        check_link(config, found)
         # python-can's socketcan bus has no listen_only option; the link check above is the guard.
         bus = factory(interface="socketcan", channel=config.channel, receive_own_messages=False)
     elif config.backend is Backend.KVASER:
