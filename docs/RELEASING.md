@@ -19,7 +19,8 @@ WebSocket and MQTT formats may change in a minor release; the changelog says so.
 
    Wait for CI on `main` to finish before pushing the tag. The tag starts
    `.github/workflows/release.yml`. It refuses a tag that is not a first-parent
-   commit of `main`, does not match `pyproject.toml`, or has no green CI `gate`.
+   commit of `main`, does not match `pyproject.toml` and `uv.lock`, or has no
+   green CI `gate`.
    Then it runs `make check`, builds, and publishes a GitHub release with the
    changelog entry as its notes.
 5. Branch `release/vX.Y.Z-into-dev` from `main`, bump `version` to the next
@@ -41,14 +42,24 @@ release, and says no more than a release does.
    and 2, but set the version to `X.Y.ZrcN`: `uv version 0.2.0rc1`, then
    `uv lock`. Spell it the PEP 440 way: `0.2.0rc1`, never `0.2.0-rc.1`.
 2. Have Fable review the branch, push it, and wait for CI's `gate` on its head.
-3. Tag that commit `vX.Y.ZrcN` and push the tag. The workflow refuses a
+3. Tag that commit and push the tag:
+   `git tag -a vX.Y.ZrcN -m "camp-tender vX.Y.ZrcN"`, then
+   `git push origin vX.Y.ZrcN`. The workflow refuses a
    candidate that is not a first-parent commit of `release/vX.Y.Z`, whose
    `pyproject.toml` or `uv.lock` says another version, or that has no green
    `gate`. Its notes are the `X.Y.Z` entry.
 4. A problem found on hardware is fixed on `dev` through a feature PR as usual.
-   Merge `dev` into the release branch, set `rcN+1`, and repeat from step 2.
-5. When a candidate holds, set the version to `X.Y.Z`, date the entry, and go on
-   from step 3 of the release.
+   Bring only that fix to the release branch: `git cherry-pick -x` its commits,
+   or `git cherry-pick -x -m 1` its merge commit. Never merge `dev` in: the next
+   candidate would carry everything merged since the cut, not one fix. Check its
+   changelog line sits under `[X.Y.Z]`, set `rcN+1`, and repeat from step 2.
+5. When a candidate holds, set the version to `X.Y.Z`, re-date the entry, and go
+   on from step 3 of the release.
+
+While a candidate is out, `dev` goes on under its own `[Unreleased]` section,
+which `main` does not have. So after the merge back in release step 5, compare
+`dev`'s `CHANGELOG.md` with the tag's (`git diff vX.Y.Z -- CHANGELOG.md`) and
+move every line that `vX.Y.Z` does not contain up under `[Unreleased]`.
 
 ## GitHub rules this depends on
 
