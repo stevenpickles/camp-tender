@@ -77,7 +77,15 @@ without `--privileged`. The gateway is Python asyncio.
 **Decision.** Use two community integrations in Home Assistant for telemetry, with
 **every BLE equipment write disabled**:
 
-- `phurth/ha-onecontrol`, v1.0.60 or later
+- `phurth/ha-onecontrol`, v1.0.60 or later. Each of these releases fixed something that matters
+  here, so never roll back below v1.0.60 (upstream release notes):
+  - v1.0.55: after a command from Home Assistant, the wall panel could stay locked out of that
+    device until the gateway was power-cycled. It matters even with writes off, because a
+    rollback would bring the bug back for anyone who turns one on.
+  - v1.0.56: on MyRvLink gateways, an entity could start showing, and switching, a different
+    device after the gateway rebuilt its device table.
+  - v1.0.60: a stalled connection could leave every entity unavailable until Home Assistant
+    restarted.
 - `john-k-mcdowell/My-Hughes-Power-Watchdog`, added at M4, not before
 
 Exact pins and the entity-by-entity lockdown are in

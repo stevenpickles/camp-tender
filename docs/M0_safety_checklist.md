@@ -62,6 +62,10 @@ gh api repos/phurth/ha-onecontrol/commits/v1.0.62 --jq .sha
 
 - [ ] It prints the commit in the table. **Fail:** the tag was moved. Stop and find out why.
 
+**Never go below v1.0.60,** whether rolling back or pinning an older release while troubleshooting. v1.0.55,
+v1.0.56 and v1.0.60 fixed a wall-panel lockout, entities switching the wrong device, and a stall that left every
+entity unavailable. ADR-3 in [ARCHITECTURE](ARCHITECTURE.md) has the details.
+
 ## 4. Install
 
 Do this first, before the first `docker compose up`. Home Assistant gets Bluetooth through a filter that hides the
