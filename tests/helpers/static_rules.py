@@ -279,6 +279,11 @@ def can_service_problems(unit: str, script: str) -> list[str]:
         for line in links
         if re.search(r"\|\|(?! fail )|;\s*(true|exit 0)", line)
     ]
+    joined = "\n".join(active_lines(script))
+    if not re.search(r'^\[ -n "\$\{CAN0_SPI_DEVICE:-\}" \] \|\| fail ', joined, re.MULTILINE):
+        found.append("CAN0_SPI_DEVICE is not required, so a swapped can0/can1 could pass")
+    if not re.search(r'^\s*"txqlen": 1,$', joined, re.MULTILINE):
+        found.append("the queue length is not read back")
     body = re.search(r"^fail\(\) \{\n(.*?)^\}", script, re.MULTILINE | re.DOTALL)
     if body is None or active_lines(body[1])[-1] != "exit 1":
         found.append("fail() does not end in a non-zero exit")

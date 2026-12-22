@@ -230,6 +230,17 @@ def test_can0_service_configures_listen_only_or_fails() -> None:
         (SCRIPT, '|| fail "cannot bring $IFACE up"', "|| echo failed"),
         (SCRIPT, "    exit 1\n}", "    exit 0\n}"),
         (SCRIPT, "set -euo pipefail", "set -u"),
+        (
+            SCRIPT,
+            '[ -n "${CAN0_SPI_DEVICE:-}" ] || fail',
+            '[ -n "${CAN0_SPI_DEVICE:-}" ] || exit 0 #',
+        ),
+        (
+            SCRIPT,
+            '[ -n "${CAN0_SPI_DEVICE:-}" ] || fail',
+            '# [ -n "${CAN0_SPI_DEVICE:-}" ] || fail',
+        ),
+        (SCRIPT, '    "txqlen": 1,\n', ""),
         (UNIT, "ExecStart=/usr", "ExecStart=-/usr"),
         (UNIT, "Type=oneshot", "Type=oneshot\nSuccessExitStatus=1"),
     ],

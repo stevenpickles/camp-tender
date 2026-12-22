@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Bring can0 up in listen-only mode at 250 kbit/s, or leave it down.
 #
-# Used by host/camp-tender-can0.service, and by bench_can_loopback.sh to put can0
-# back afterwards. Needs root.
+# Run only through host/camp-tender-can0.service, which sets CAN0_SPI_DEVICE:
+# `sudo systemctl restart camp-tender-can0`. bench_can_loopback.sh does the same to
+# put can0 back. Needs root.
 #
 # What this proves: the kernel accepted listen-only and reports it. It does not
 # prove that the MCP2515 obeys. TODO(M1B): on the bench, with the Kvaser as the only
@@ -42,9 +43,16 @@ found = {
     "ctrlmode": can.get("ctrlmode"),
     "bitrate": can.get("bittiming", {}).get("bitrate"),
     "restart_ms": can.get("restart_ms"),
+    "txqlen": link.get("txqlen"),
     "up": "UP" in link.get("flags", []),
 }
-wanted = {"ctrlmode": ["LISTEN-ONLY"], "bitrate": bitrate, "restart_ms": 0, "up": want_up}
+wanted = {
+    "ctrlmode": ["LISTEN-ONLY"],
+    "bitrate": bitrate,
+    "restart_ms": 0,
+    "txqlen": 1,
+    "up": want_up,
+}
 if found != wanted:
     sys.exit(f"wanted {wanted}\nfound  {found}")
 ' "$1" "$BITRATE"
@@ -53,11 +61,11 @@ if found != wanted:
 [ -e "/sys/class/net/$IFACE" ] || { echo "can0_listen_only: no $IFACE" >&2; exit 1; }
 
 # Set by the systemd unit, so a swapped can0/can1 is caught. See 99-can-spi.rules.
-if [ -n "${CAN0_SPI_DEVICE:-}" ]; then
-    actual=$(basename "$(readlink -f "/sys/class/net/$IFACE/device")")
-    [ "$actual" = "$CAN0_SPI_DEVICE" ] \
-        || fail "$IFACE is on '$actual', expected CAN0_SPI_DEVICE='$CAN0_SPI_DEVICE'"
-fi
+# Required: run without it, the check would be skipped and a swap would pass.
+[ -n "${CAN0_SPI_DEVICE:-}" ] || fail "CAN0_SPI_DEVICE is not set; use: systemctl restart camp-tender-can0"
+actual=$(basename "$(readlink -f "/sys/class/net/$IFACE/device")")
+[ "$actual" = "$CAN0_SPI_DEVICE" ] \
+    || fail "$IFACE is on '$actual', expected CAN0_SPI_DEVICE='$CAN0_SPI_DEVICE'"
 
 ip link set "$IFACE" down || fail "cannot take $IFACE down"
 # One command, so there is never a moment with the bit rate set and listen-only not.
