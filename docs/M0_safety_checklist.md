@@ -19,6 +19,7 @@ The factory panel keeps working through all of this.
    if you are in a hurry.
 3. To keep the Pi up but stop everything on it: `docker stop $(docker ps -q)`
 4. To cut only the BLE link: **Settings > Devices & services > OneControl > three dots > Disable**.
+   The audit in section 6 fails until it is enabled again.
 
 - [ ] I know where the Pi's plug or fuse is, and I tried step 2 once with the panel still working.
       Result: ____________
@@ -157,6 +158,11 @@ An upgrade from 1.0.61 or earlier carries an old "on" setting over as timed open
 For each: open the entity, settings, turn **Enabled** off. Names are from the source. Device names come from
 your coach, so write the real entity ID beside each.
 
+Disable each entity itself. Disabling its device or the integration does not count: Home Assistant enables the
+entity again when the device or integration is, and the audit fails it. While the device or integration is
+disabled, the entity's own **Enabled** switch is greyed out, so enable the parent first, then disable the entity
+straight away.
+
 **OneControl v1.0.62**
 
 | Off | Name in the UI | Type | What it can do | Entity ID (record at M2) |
@@ -205,7 +211,9 @@ Without `--only`, the audit also requires the Watchdog integration and fails unt
 - [ ] Restart Home Assistant and run the audit again. Same result.
 - [ ] Run it again after 24 h, since devices can be discovered late.
 
-**Pass:** every box above. **Fail:** disable the integration, fix it, then start section 6 again.
+**Pass:** every box above. **Fail:** fix each problem listed, then start section 6 again. To stop the
+integration meanwhile, disable it (emergency step 4). Enable it again before fixing: every entity not disabled
+in its own right is live from then on, so disable the listed ones straight away.
 
 Result: ____________  Date: ____________
 
@@ -277,7 +285,7 @@ Read from the source at v0.14.0 and v0.13.0, which behave the same. No entity se
 - [ ] Disable every writable entity in the table below, straight away.
 - [ ] Then repeat 5d: EPO and neutral protection are still **ON**, checked on the unit, or in the Hughes app with the
       integration disabled (it holds the Watchdog's one connection). If you disabled it, enable it again before
-      the audit: a disabled integration disables all its entities, so the audit would pass. How checked: ____________
+      the audit, which fails while it is disabled. How checked: ____________
 - [ ] Run the audit **without** `--only`, then the rest of section 6.
 - [ ] Recorder, in 10d.
 
