@@ -28,6 +28,16 @@ Date: ____________  Location: ____________  Outside temp: ______  Shore / batter
 - [ ] OCTP firmware version, from its settings screen: ____________
 - [ ] BLE pairing: ☐ Connect button, on the panel or on screen ☐ PIN sticker only ☐ both
 - [ ] PIN sticker located. Do not write it here.
+- [ ] Owner's manual and warranty guide: Brinkley publishes editions for ranges of serial numbers. Edition
+      dates that cover this coach: manual ____________ warranty guide ____________ (the serial stays private).
+- [ ] Main controller is a pass-through Unity board? ☐ yes ☐ no ☐ unsure. Marking, for example X4: ____________
+      (owner's brief: pass-through Unity X4. Unverified until seen.)
+- [ ] Its CAN ports: how many ______, pins in each ______ (owner's brief: 2-pin. Unverified until seen.) Photo ☐.
+      Do not unplug them.
+- [ ] Lippert TSB 068-001-2024, "Corrective Action to Fix X4 OneControl Holding Tank Heater Output" (Lippert's
+      bulletin list). Done on this coach? ☐ yes ☐ no ☐ unknown. Ask the dealer or Lippert with the VIN; do not
+      test the output. The owner's brief ties it to an output labelled `LATCH OUT HC`: label seen? ☐ yes ☐ no.
+      Tank heaters are Class C, so this must be known before any write to them is considered.
 
 ## 2. OCTP connectors
 
