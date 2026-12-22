@@ -244,6 +244,11 @@ def test_can0_service_configures_listen_only_or_fails() -> None:
         (SCRIPT, '"txqlen": link.get("txqlen"),', '"txqlen": 1,'),
         (SCRIPT, '    || fail "$IFACE is on', '    || echo "$IFACE is on'),
         (SCRIPT, '[ "$actual" = "$CAN0_SPI_DEVICE" ]', "true"),
+        (
+            SCRIPT,
+            'actual=$(basename "$(readlink -f "/sys/class/net/$IFACE/device")")',
+            "actual=$CAN0_SPI_DEVICE",
+        ),
         (UNIT, "Environment=CAN0_SPI_DEVICE=", "# Environment=CAN0_SPI_DEVICE="),
         (UNIT, "ExecStart=/usr", "ExecStart=-/usr"),
         (UNIT, "Type=oneshot", "Type=oneshot\nSuccessExitStatus=1"),

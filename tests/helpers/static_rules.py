@@ -290,6 +290,10 @@ def can_service_problems(unit: str, script: str) -> list[str]:
         ),
         (r'^"txqlen": link\.get\("txqlen"\),$', "the queue length is not read back"),
         (r'^"txqlen": 1,$', "the queue length is not required to be 1"),
+        (
+            r'^actual=\$\(basename "\$\(readlink -f "/sys/class/net/\$IFACE/device"\)"\)$',
+            "can0's SPI device is not read from sysfs",
+        ),
     )
     found += [problem for rule, problem in spi if not re.search(rule, joined, re.MULTILINE)]
     body = re.search(r"^fail\(\) \{\n(.*?)^\}", script, re.MULTILINE | re.DOTALL)
