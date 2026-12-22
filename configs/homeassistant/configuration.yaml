@@ -135,6 +135,7 @@ template:
         device_class: problem
         state: >
           {%- set ns = namespace(stale=false) -%}
+          {#- Names without "sensor.": a full entity ID here breaks the template. -#}
           {%- for name in ['todo_m2_watchdog_voltage_line_1', 'todo_m2_watchdog_current_line_1',
                            'todo_m2_watchdog_power_line_1', 'todo_m2_watchdog_voltage_line_2',
                            'todo_m2_watchdog_current_line_2', 'todo_m2_watchdog_power_line_2'] -%}

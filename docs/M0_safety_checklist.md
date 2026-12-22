@@ -66,6 +66,8 @@ gh api repos/phurth/ha-onecontrol/commits/v1.0.62 --jq .sha
 v1.0.56 and v1.0.60 fixed a wall-panel lockout, entities switching the wrong device, and a stall that left every
 entity unavailable. ADR-3 in [ARCHITECTURE](ARCHITECTURE.md) has the details.
 
+- [ ] The pinned tag is v1.0.60 or later.
+
 ## 4. Install
 
 Do this first, before the first `docker compose up`. Home Assistant gets Bluetooth through a filter that hides the
@@ -339,7 +341,12 @@ an SD card.
 - [ ] The Watchdog's real entity IDs contain `watchdog`. If not, the exclusion misses them: correct the list in
       `configuration.yaml`.
 - [ ] The `todo_m2_watchdog_` names in `configuration.yaml` and `dashboards/camp-tender.yaml` are replaced with the
-      real IDs (`--list` prints them).
+      real IDs (`--list` prints them). In the STALE warning's list the names go **without** `sensor.`.
+- [ ] If the Watchdog has no line 2 (a 30 A unit), the line 2 names are taken out of that list and the dashboard.
+      Otherwise the STALE warning never clears.
+- [ ] A raw Watchdog sensor shows no history. A "(1 min)" sensor does.
+- [ ] Size of `data/homeassistant/home-assistant_v2.db` today: ________ MB. After 24 h: ________ MB.
+      **Pass:** it grows by a few MB a day at most.
 
 ### 10e. Both integrations together
 
@@ -361,11 +368,12 @@ before relying on either. All write entities stay disabled, and the phones' OneC
 - [ ] OneControl is about as available as in the M2 soak (M2 section 9): ______ % then, ______ % now.
       **Fail:** clearly worse. Keep the Watchdog in the Hughes app, and write down what was seen.
 - [ ] The shore power STALE warning appeared only when the Watchdog really dropped out.
+- [ ] **The warning works.** At the end, disable the Watchdog integration. **Pass:** the STALE warning shows within
+      about 15 s, and the "(1 min)" sensors show unavailable from the next minute. Enable it again: the warning
+      clears once data arrives. A negative age (the clock stepping back) cannot be forced here; it was checked
+      only once, in the pinned image, before M0.
 - [ ] OCTP worked normally all through.
 - [ ] Entity audit still clean at the end, without `--only`.
-- [ ] A raw Watchdog sensor shows no history. A "(1 min)" sensor does.
-- [ ] Size of `data/homeassistant/home-assistant_v2.db` today: ________ MB. After 24 h: ________ MB.
-      **Pass:** it grows by a few MB a day at most.
 
 ## Sign-off
 

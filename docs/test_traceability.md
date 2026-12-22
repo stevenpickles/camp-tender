@@ -121,7 +121,7 @@ What these tests do not cover:
 | X7 | The two CAN channels never join two vehicle domains | Manual only | M1 bench rules | M1B, M3 |
 | X8 | The factory panel works without the gateway | Manual only | M0 emergency section | M0 to M5 |
 | X9 | Furnace and tank heaters only from the factory panel | Manual only | M0 5c | Every trip |
-| X10 | Home Assistant warns when any live shore power value stops reporting, or its age is negative | Manual only (no Home Assistant template test exists) | M0 section 10e | M4 |
+| X10 | Home Assistant warns when any live shore power value stops reporting, or its age is negative | Manual only (no Home Assistant template test exists). The negative age was checked once by hand in the pinned image; no gate repeats it | M0 section 10e | M4 |
 | X11 | Both BLE integrations stay connected together on the Pi's one adapter | Manual only | M2 section 9, M0 section 10e | M2, M4 |
 
 ## Gates not written yet
