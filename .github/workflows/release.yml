@@ -36,9 +36,14 @@ jobs:
           git rev-list --first-parent origin/main > "$RUNNER_TEMP/main-commits"
           grep -qx "$GITHUB_SHA" "$RUNNER_TEMP/main-commits" || {
             echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1; }
-          version="$(uv version --short --frozen)"
-          [ "v$version" = "$GITHUB_REF_NAME" ] || {
-            echo "::error::tag $GITHUB_REF_NAME but pyproject.toml says $version"; exit 1; }
+          # Both files, spelled exactly as the tag: with --frozen, uv reports the
+          # lock's version, not pyproject.toml's.
+          project="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          locked="$(uv version --short --frozen)"
+          [ "v$project" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::tag $GITHUB_REF_NAME but pyproject.toml says $project"; exit 1; }
+          [ "v$locked" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::tag $GITHUB_REF_NAME but uv.lock says $locked: run uv lock"; exit 1; }
 
       # CI covers what this job does not repeat: vcan, the real broker, arm64 and
       # the dependency audit. Not finished yet? Wait, then re-run this job.
