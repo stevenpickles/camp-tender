@@ -147,7 +147,8 @@ Read the BLE name in a phone scanner app or the Hughes app:
 
 Finish the [M0 checklist](M0_safety_checklist.md) first. **All write entities stay disabled.** Run at least 24 h with phones' OneControl
 app closed. This is the number that IDS-CAN has to beat. The Watchdog is not in Home Assistant until M4 (M0
-section 10), so leave its column blank; the Hughes app can be used meanwhile.
+section 10), so leave its column blank; the Hughes app can be used meanwhile. Both together are measured at M4,
+in M0 section 10e.
 
 Start: ____________  End: ____________
 
