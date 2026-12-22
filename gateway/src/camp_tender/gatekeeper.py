@@ -423,7 +423,9 @@ class Gatekeeper:
         # Consume first, so that no later failure leaves something to retry with.
         ticket = self._tickets.pop(request.ticket, None)
         duplicate = request.request_id in self._request_ids
-        if not duplicate:
+        # Only a request carrying an issued ticket could ever become a command, so only its
+        # ID is kept. Junk without one, which needs no ticket to send, cannot fill the memory.
+        if not duplicate and ticket is not None:
             if len(self._request_ids) >= self._max_request_ids:
                 raise CommandDenied(
                     DenyReason.RATE_LIMITED, "request ID memory is full, restart the gateway"

@@ -252,6 +252,37 @@ def test_a_full_request_id_memory_refuses_and_forgets_nothing() -> None:
             assert rig.denied(again) is DenyReason.DUPLICATE_REQUEST
 
 
+@pytest.mark.parametrize("state", ["inhibited", "stale_nonce", "forged_ticket"])
+def test_requests_without_an_issued_ticket_cannot_fill_the_request_id_memory(state: str) -> None:
+    """Such requests need no ticket to send, so neither the ticket limit nor the gate slows them."""
+    rig = Rig(max_request_ids=3)
+    template = rig.request().model_copy(update={"ticket": "guess"})
+    if state == "inhibited":
+        rig.gate.link_down("test")
+    elif state == "stale_nonce":
+        template = template.model_copy(update={"boot_nonce": "from-before-a-restart"})
+    for _ in range(10):
+        rig.denied(template.model_copy(update={"request_id": uuid4()}))
+    if state == "inhibited":
+        rig.gate.link_up()
+    rig.clock.advance(1.0)  # so the rate limit cannot be what refuses
+    rig.inventory.nodes = [rig.node(0x40, identity())]
+    # With a memory of 3, ten stored IDs would refuse these as RATE_LIMITED.
+    for _ in range(3):
+        rig.gate.redeem(rig.gate.authorize(rig.request()))
+
+
+def test_an_id_first_seen_without_a_ticket_still_works_once(rig: Rig) -> None:
+    """Nothing was ever authorized under it, so using it later replays nothing."""
+    request_id = uuid4()
+    forged = rig.request(request_id=request_id).model_copy(update={"ticket": "guess"})
+    assert rig.denied(forged) is DenyReason.BAD_TICKET
+    rig.clock.advance(1.0)
+    rig.gate.redeem(rig.gate.authorize(rig.request(request_id=request_id)))
+    rig.clock.advance(1.0)
+    assert rig.denied(rig.request(request_id=request_id)) is DenyReason.DUPLICATE_REQUEST
+
+
 def test_epochs_in_the_request_must_be_current(rig: Rig) -> None:
     connection, inventory = rig.gate.connection_epoch, rig.inventory.inventory_epoch
     for wrong in (connection - 1, connection + 1):

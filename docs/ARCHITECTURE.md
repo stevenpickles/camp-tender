@@ -160,7 +160,8 @@ timestamp. It returns a ticket the gateway issued.
 - A ticket is valid while its age is **less than 2.0 s** on the gateway's own monotonic clock.
   At exactly 2.0 s it has expired.
 - The 2 s starts at issue and still applies at `redeem()`, just before the frame.
-- A ticket works once. A failed attempt still uses up the ticket and the UUID.
+- A ticket works once. A failed attempt still uses up the ticket and the UUID. A request without an
+  issued ticket could never have been sent, so its UUID is not kept: junk cannot fill the memory.
 - `boot_nonce` is new for each process, so nothing from before a restart is accepted.
 - The connection and inventory epochs must match, so a command formed against an old view of the
   bus is refused.
