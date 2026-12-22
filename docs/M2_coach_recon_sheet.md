@@ -96,7 +96,8 @@ Read the BLE name in a phone scanner app or the Hughes app:
 | Something else: ____________ | ☐ Not in the integration's list |
 
 - [ ] EPO and neutral protection are on. How checked: ____________
-- [ ] Clock shown in the Hughes app: ____________  Real time: ____________ (see M0, section 1)
+- [ ] Generation confirmed: ☐ Gen 1, as expected ☐ anything else: revisit the decision in M0 section 10 before M4
+- [ ] Clock shown in the Hughes app: ____________  Real time: ____________ (a baseline for M0 section 10)
 
 ## 5. Power bay
 
@@ -145,7 +146,8 @@ Read the BLE name in a phone scanner app or the Hughes app:
 ## 9. BLE soak baseline
 
 Finish the [M0 checklist](M0_safety_checklist.md) first. **All write entities stay disabled.** Run at least 24 h with phones' OneControl
-and Hughes apps closed. This is the number that IDS-CAN has to beat.
+app closed. This is the number that IDS-CAN has to beat. The Watchdog is not in Home Assistant until M4 (M0
+section 10), so leave its column blank; the Hughes app can be used meanwhile.
 
 Start: ____________  End: ____________
 
@@ -169,10 +171,10 @@ Start: ____________  End: ____________
 | | | | ☐ |
 
 - [ ] Bluetooth recovers through the D-Bus filter. Once, during the soak, run
-      `sudo systemctl restart camp-tender-dbus-proxy` and time how long both integrations take to come back: ______.
-      If they do not, restart Home Assistant and write it down: ____________
+      `sudo systemctl restart camp-tender-dbus-proxy` and time how long the integration takes to come back: ______.
+      If it does not, restart Home Assistant and write it down: ____________
 - [ ] OCTP worked normally all through the soak. Notes: ____________
-- [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
+- [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py --only ha_onecontrol`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
 
 ## 10. Entity IDs
 
@@ -190,12 +192,9 @@ Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them
 | Slide states | | | ☐ |
 | Awning states | | | ☐ |
 | Generator state | | | ☐ |
-| Shore L1 voltage | | | ☐ |
-| Shore L1 current | | | ☐ |
-| Shore L2 voltage | | | ☐ |
-| Shore L2 current | | | ☐ |
-| Shore error code | | | ☐ |
-| Neutral Detection (sensor) | | | ☐ |
+
+The Watchdog's IDs (shore voltage and current, error code, Neutral Detection) are filled in at M4, in M0 section 10d.
+Leave them out here: they do not exist yet.
 
 Write down each **disabled** writable entity too, in the M0 checklist tables.
 

@@ -78,7 +78,7 @@ without `--privileged`. The gateway is Python asyncio.
 **every BLE equipment write disabled**:
 
 - `phurth/ha-onecontrol`, v1.0.60 or later
-- `john-k-mcdowell/My-Hughes-Power-Watchdog`
+- `john-k-mcdowell/My-Hughes-Power-Watchdog`, added at M4, not before
 
 Exact pins and the entity-by-entity lockdown are in
 [M0_safety_checklist.md](M0_safety_checklist.md).
@@ -88,7 +88,9 @@ Disabling entities stops people, automations and voice from sending commands. It
 
 - On IDS-CAN type gateways, `ha-onecontrol` claims an address on the coach bus, announces
   itself as a OneControl phone app, and requests device IDs about every 3 s.
-- The Watchdog integration writes the device clock on every BLE connection.
+- The Watchdog integration writes the device clock once per BLE connection. On Gen 2 the
+  month is one too high (13 in December); Gen 1 should ignore the command it gets. See
+  M0 section 10.
 - `ha-onecontrol` queues relay and cover commands while disconnected and sends any under
   30 s old after it reconnects. This is the replay ADR-4 forbids, and a second reason the
   write entities must stay disabled.

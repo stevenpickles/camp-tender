@@ -3,7 +3,8 @@
 #
 # UNVERIFIED_UNTIL_M2: `todo_m2_...` entity IDs are placeholders and show as
 # "Entity not found" until replaced. TODO(M2): list the real ones with
-# `sudo python3 scripts/ha_entity_audit.py --list`.
+# `sudo python3 scripts/ha_entity_audit.py --list`. The Watchdog's come at M4,
+# so until then its entities show "Entity not found", under the STALE warning.
 
 title: Camp Tender
 views:

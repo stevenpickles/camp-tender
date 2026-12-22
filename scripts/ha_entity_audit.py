@@ -2,7 +2,8 @@
 
 Reads the registry files Home Assistant keeps in <config>/.storage. On the Pi:
 
-    sudo python3 scripts/ha_entity_audit.py
+    sudo python3 scripts/ha_entity_audit.py --only ha_onecontrol    (until M4)
+    sudo python3 scripts/ha_entity_audit.py                         (both integrations)
 
 Entities are classified by integration, domain and the unique_id suffix set in the
 integrations' source (ha-onecontrol v1.0.62, My-Hughes-Power-Watchdog v0.14.0),
