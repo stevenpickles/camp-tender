@@ -15,6 +15,8 @@ Hardware facts the operator must know:
   same host: both drivers claim the device. Windows uses CANlib.
 * On Linux, silent mode is a property of the link, set by root with ``ip link``. A program cannot
   request it per socket, so this harness reads it back and refuses to open a link in normal mode.
+* It opens only the Leaf (``kvaser_usb``). A HAT channel has one owner, so read one with
+  ``camp-tenderctl capture``, which takes its lock; the three-node test's listener takes it too.
 * Bus-off, a cut wire and a bitrate mismatch are done by hand (docs/M1_bench_qualification.md).
   This harness cannot produce them and does not pretend to.
 
@@ -231,7 +233,8 @@ def open_bus(
             # A HAT channel has one owner, which takes its lock. Read one with
             # camp-tenderctl capture, which takes the lock too.
             raise HarnessRefused(
-                f"{config.channel} is driven by {found.driver}, not {KVASER_LINUX_DRIVER}. "
+                f"{config.channel} is driven by {found.driver or 'no driver'}, not "
+                f"{KVASER_LINUX_DRIVER}. "
                 "The harness opens only the Leaf; use camp-tenderctl capture for a HAT channel"
             )
         check_link(config, found)
