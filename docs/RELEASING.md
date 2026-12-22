@@ -8,7 +8,7 @@ changelog says so.
 
 `dev` carries the next version with `.dev0`, such as `0.2.0.dev0`: on the way to
 0.2.0, and sorting before it, so a development build never looks like a release.
-Only a release branch and `main` carry a plain `X.Y.Z`.
+`main` carries a plain `X.Y.Z`, and so does a release branch once it is final.
 
 1. Branch `release/vX.Y.Z` from `dev`.
 2. Set the version to `X.Y.Z` (`uv version X.Y.Z`, then `uv lock`). Close the
@@ -34,7 +34,9 @@ Only a release branch and `main` carry a plain `X.Y.Z`.
    into `dev`. Do this straight away, so
    that development builds never carry a version that has already shipped.
 
-A hotfix is the same process with `release/vX.Y.Z` branched from `main`.
+A hotfix is the same process with `release/vX.Y.Z` branched from `main`, except
+that `dev` keeps its version: in step 5, keep `dev`'s side of `pyproject.toml`
+and `uv.lock`.
 
 A release says that the software passed its checks. It does not say the coach
 hardware is validated: that is what the M1 to M6 gates record.
