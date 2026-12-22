@@ -22,6 +22,15 @@ Notable changes to camp-tender. The format follows
 
 ### Security
 
+- A command whose request ends early, by a disconnect, the timeout or a cancelled
+  handler, is revoked. The answer, or the log, says whether it was sent. Before, a
+  transmit job already running could send after the 499 or 504.
+- Request IDs are kept only for requests that carry an issued ticket and pass the rate
+  limit. Junk filled the ID memory as fast as requests could be sent, refusing every command until a
+  restart; it now takes over 5 hours.
+- The allowlist refuses never-writable raw device types (slide or awning motor,
+  generator, leveler) at startup, whatever class the entry claims.
+- A value whose age is negative or not a number is unavailable, not valid.
 - Home Assistant can call only BlueZ on the host's D-Bus, through a filtering proxy,
   so it cannot ask systemd to take `can0` out of listen-only.
 - The entity audit fails while an audited integration is disabled, and counts an

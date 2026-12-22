@@ -37,7 +37,10 @@ logger = logging.getLogger(__name__)
 
 KEEPALIVE_INTERVAL_S = 30.0
 COMPLETION_TIMEOUT_S = 60.0
-"""With no completed publish for this long, the broker is up but its data is not live."""
+"""With no completed publish for this long, the broker is up but its data is not live.
+
+Checked at each keepalive, so the link is dropped 60 to 90 s after the last completion.
+"""
 RECONNECT_DELAY_S = 5.0
 MAX_QUEUED_MESSAGES = 10_000
 """A drop is repaired by the full republish that every keepalive requests."""

@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
-from collections.abc import AsyncIterator
+import threading
+from collections.abc import AsyncIterator, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
+from camp_tender import api
 from camp_tender.api import create_app
 from camp_tender.drivers.base import Sample
 from camp_tender.gatekeeper import AuthorizedCommand
-from camp_tender.models import DenyReason, NodeDescriptor, Source
+from camp_tender.models import CommandDenied, DenyReason, NodeDescriptor, Source
 from camp_tender.state_store import StateStore
 from fastapi import FastAPI
 
-from tests.helpers.gate import Rig
+from tests.helpers.fakes import until
+from tests.helpers.gate import Rig, request_for
 
 TOKEN = "k7Qm2vXz9LrT4wBn8sYc1dFg"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -342,3 +348,296 @@ async def test_accepted_is_not_reported_as_done(
 async def test_oversized_body_is_refused(client: httpx.AsyncClient) -> None:
     response = await client.post(COMMANDS, content=b"x" * 1_000_000)
     assert response.status_code == 413
+
+
+# --- a request that ends before its command does ---
+
+
+class ThreadedDriver:
+    """Redeems on one worker thread, like the CAN driver, so a started job cannot be cancelled.
+
+    ``hold`` names the point where the job waits until ``release`` is set: before or after
+    redeem. ``occupy`` keeps the worker on another job first, so the command only queues.
+    """
+
+    def __init__(self, rig: Rig, hold: str | None = None) -> None:
+        self.gate = rig.gate
+        self.can_transmit = True
+        self.hold = hold
+        self.reached = threading.Event()
+        self.release = threading.Event()
+        self.submitted = asyncio.Event()
+        self.revokes: list[bool] = []  # what each call to the gatekeeper's revoke returned
+        self.sent: list[NodeDescriptor] = []
+        self.refused: list[DenyReason] = []
+        self.worker = ThreadPoolExecutor(1)
+
+    def occupy(self) -> None:
+        """Give the worker another job, which ends when ``release`` is set."""
+        self.worker.submit(self._wait)
+
+    async def execute(self, command: AuthorizedCommand) -> None:
+        job = asyncio.get_running_loop().run_in_executor(self.worker, self._transmit, command)
+        self.submitted.set()  # run_in_executor has queued the job by now
+        await job
+
+    def _wait(self) -> None:
+        self.reached.set()
+        assert self.release.wait(10), "the test never released the worker"
+
+    def _transmit(self, command: AuthorizedCommand) -> None:
+        if self.hold == "before_redeem":
+            self._wait()
+        try:
+            node = self.gate.redeem(command)
+        except CommandDenied as exc:
+            self.refused.append(exc.reason)
+            raise
+        if self.hold == "after_redeem":
+            self._wait()
+        self.sent.append(node)
+
+
+async def post_then_leave(app: FastAPI, command: dict[str, Any], leave: asyncio.Event) -> Any:
+    """POST a command over raw ASGI. The client disconnects when ``leave`` is set."""
+    payload = json.dumps(command).encode()
+    delivered = False
+    started: list[int] = []
+    chunks: list[bytes] = []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal delivered
+        if not delivered:
+            delivered = True
+            return {"type": "http.request", "body": payload, "more_body": False}
+        await leave.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.start":
+            started.append(message["status"])
+        elif message["type"] == "http.response.body":
+            chunks.append(message.get("body", b""))
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": COMMANDS,
+        "raw_path": COMMANDS.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "server": ("gateway", 80),
+        "client": ("client", 1),
+        "headers": [
+            (b"authorization", AUTH["Authorization"].encode()),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(payload)).encode()),
+        ],
+    }
+    await app(scope, receive, send)  # type: ignore[arg-type]
+    return started[0], json.loads(b"".join(chunks))
+
+
+def command_for(rig: Rig) -> dict[str, Any]:
+    return request_for(rig.gate).model_dump(mode="json")
+
+
+async def reached(driver: ThreadedDriver) -> None:
+    await until(driver.reached.is_set)
+
+
+async def finished(driver: ThreadedDriver) -> None:
+    await until(lambda: bool(driver.sent or driver.refused))
+
+
+def start(
+    rig: Rig, store: StateStore, driver: ThreadedDriver, leave: asyncio.Event | None = None
+) -> asyncio.Task[Any]:
+    app = threaded_app(rig, store, driver)
+    return asyncio.create_task(post_then_leave(app, command_for(rig), leave or asyncio.Event()))
+
+
+def threaded_app(rig: Rig, store: StateStore, driver: ThreadedDriver) -> FastAPI:
+    return create_app(
+        store=store, gatekeeper=rig.gate, command_driver=driver, token=TOKEN, clock=rig.clock
+    )
+
+
+@pytest.fixture
+def threaded(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., ThreadedDriver]]:
+    """Makes drivers whose held job is released as soon as the API revokes the command.
+
+    So each test shows what the revoke itself does, with no race against a timer.
+    """
+    made: list[ThreadedDriver] = []
+    revoke = rig.gate.revoke
+    release_on_revoke = True
+
+    def revoke_then_release(command: AuthorizedCommand) -> bool:
+        taken_back = revoke(command)
+        for driver in made:
+            driver.revokes.append(taken_back)
+            if release_on_revoke:
+                driver.release.set()
+        return taken_back
+
+    monkeypatch.setattr(rig.gate, "revoke", revoke_then_release)
+
+    def make(hold: str | None = None, *, release: bool = True) -> ThreadedDriver:
+        nonlocal release_on_revoke
+        release_on_revoke = release
+        made.append(ThreadedDriver(rig, hold))
+        return made[-1]
+
+    yield make
+    for driver in made:
+        driver.release.set()
+        driver.worker.shutdown(wait=True)
+
+
+def nothing_pending(store: StateStore) -> bool:
+    record = store.get("light.test")
+    assert record is not None
+    return record.pending_command_id is None
+
+
+async def test_a_command_not_yet_redeemed_when_the_client_leaves_is_never_sent(
+    rig: Rig, store: StateStore, threaded: Callable[..., ThreadedDriver]
+) -> None:
+    driver = threaded("before_redeem")
+    leave = asyncio.Event()
+    request = start(rig, store, driver, leave)
+    await reached(driver)
+    leave.set()
+    status, answer = await request
+    assert (status, answer["reason"]) == (499, "client_disconnected")
+    assert answer["detail"] == "nothing was sent"
+    assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
+    assert nothing_pending(store)
+
+
+async def test_a_command_only_queued_when_the_client_leaves_is_never_sent(
+    rig: Rig, store: StateStore, threaded: Callable[..., ThreadedDriver]
+) -> None:
+    driver = threaded()
+    driver.occupy()
+    await reached(driver)
+    leave = asyncio.Event()
+    request = start(rig, store, driver, leave)
+    await driver.submitted.wait()
+    leave.set()
+    status, _ = await request
+    assert status == 499
+    assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
+
+
+async def test_a_command_redeemed_before_the_client_leaves_is_reported_as_sent(
+    rig: Rig,
+    store: StateStore,
+    threaded: Callable[..., ThreadedDriver],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Revoking cannot recall a frame. The answer, and the log, must then say it went."""
+    driver = threaded("after_redeem")
+    leave = asyncio.Event()
+    request = start(rig, store, driver, leave)
+    await reached(driver)
+    leave.set()
+    with caplog.at_level(logging.WARNING, logger="camp_tender.api"):
+        status, answer = await request
+    assert (status, answer["status"]) == (202, "transmitted")
+    assert len(driver.sent) == 1
+    assert "redeemed before its request ended (client_disconnected)" in caplog.text
+
+
+async def test_a_command_not_yet_redeemed_at_the_timeout_is_never_sent(
+    rig: Rig,
+    store: StateStore,
+    threaded: Callable[..., ThreadedDriver],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The clock is frozen, so the ticket has not expired: only revoking stops the frame."""
+    monkeypatch.setattr(api, "COMMAND_TIMEOUT_S", 0.05)
+    driver = threaded("before_redeem")
+    status, answer = await start(rig, store, driver)
+    assert (status, answer["reason"], answer["detail"]) == (504, "timeout", "nothing was sent")
+    assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
+
+
+async def test_a_transmit_job_that_never_finishes_latches_a_fault(
+    rig: Rig,
+    store: StateStore,
+    threaded: Callable[..., ThreadedDriver],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api, "COMMAND_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(api, "SETTLE_TIMEOUT_S", 0.05)
+    driver = threaded("after_redeem", release=False)
+    status, answer = await start(rig, store, driver)
+    assert (status, answer["reason"]) == (504, "outcome_unknown")
+    assert "outcome is unknown" in answer["detail"]
+    assert rig.gate.fault_latched
+
+
+async def test_a_cancelled_request_revokes_a_command_not_yet_redeemed(
+    rig: Rig, store: StateStore, threaded: Callable[..., ThreadedDriver]
+) -> None:
+    """A server shutting down cancels the handler: only the revoke in its finally is left."""
+    driver = threaded("before_redeem")
+    request = start(rig, store, driver)
+    await reached(driver)
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    await finished(driver)
+    assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
+    assert nothing_pending(store)
+
+
+async def test_a_cancelled_request_logs_a_command_it_can_no_longer_stop(
+    rig: Rig,
+    store: StateStore,
+    threaded: Callable[..., ThreadedDriver],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    driver = threaded("after_redeem")
+    request = start(rig, store, driver)
+    await reached(driver)
+    with caplog.at_level(logging.WARNING, logger="camp_tender.api"):
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    await finished(driver)
+    assert len(driver.sent) == 1
+    assert "could not be revoked and may still be sent after its request ended" in caplog.text
+
+
+async def test_a_request_cancelled_while_it_settles_does_not_claim_the_command_went(
+    rig: Rig,
+    store: StateStore,
+    threaded: Callable[..., ThreadedDriver],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Revoked once already, the second revoke finds nothing. That is not a redeem."""
+    driver = threaded("before_redeem", release=False)
+    leave = asyncio.Event()
+    request = start(rig, store, driver, leave)
+    await reached(driver)
+    with caplog.at_level(logging.WARNING, logger="camp_tender.api"):
+        leave.set()
+        await until(lambda: driver.revokes == [True])  # now waiting in _settle
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    driver.release.set()
+    await finished(driver)
+    assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
+    assert "may still be sent" not in caplog.text

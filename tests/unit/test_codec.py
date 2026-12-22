@@ -56,6 +56,30 @@ def test_every_29_bit_header_shape() -> None:
     assert not wrong, f"{len(wrong)} wrong, first: {wrong[:5]}"
 
 
+@pytest.mark.parametrize(
+    ("data", "message_data"), [(b"", 0), (b"", 1), (bytes(8), 0)], ids=["off", "on", "dimmer"]
+)
+def test_only_a_single_other_node_is_ever_a_target(data: bytes, message_data: int) -> None:
+    """0x00 and 0xFF may address every node, and a frame to its own source is no command.
+
+    Other tests use target 0x40 only, and the driver checks the target again, so without
+    this nothing would notice the wall losing its own check.
+    """
+    allowed = [
+        (source, target)
+        for source in range(256)
+        for target in range(256)
+        if passes(directed(0x82, target, message_data, data, source=source))
+    ]
+    expected = [
+        (source, target)
+        for source in range(256)
+        for target in range(256)
+        if target not in (0x00, 0xFF) and target != source
+    ]
+    assert allowed == expected
+
+
 def test_no_11_bit_frame_is_transmittable() -> None:
     allowed = [
         can_id
