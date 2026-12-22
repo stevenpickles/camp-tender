@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import inspect
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import can
 import pytest
+from camp_tender.drivers.ids_can import InterfaceLock, LockHeldError
 from can.interfaces.kvaser import canlib
 
 from tests.hil import kvaser_harness as hil
@@ -337,3 +339,38 @@ def test_cli_sniff_writes_a_candump_trace(
     args = ["sniff", "--backend", "mock", "--channel", "bench:leaf", "--out", str(out)]
     assert hil.main(args) == 0
     assert out.read_text().split()[2].upper() == "240#1234000100010000"
+
+
+class _Listener:
+    def __init__(self, **kwargs: Any) -> None:
+        self.kwargs = kwargs
+        self.closed = False
+
+    def shutdown(self) -> None:
+        self.closed = True
+
+
+def test_the_listener_refuses_while_the_gateway_holds_the_lock(tmp_path: Path) -> None:
+    """One process owns can0: the bench test must not open it beside the gateway."""
+    gateway = InterfaceLock(tmp_path / "can0.lock")
+    gateway.acquire()
+    try:
+        with (
+            pytest.raises(hil.HarnessRefused, match="Stop the gateway first"),
+            hil.listener_bus("can0", lock_dir=tmp_path, factory=_Listener),
+        ):
+            pytest.fail("opened can0 beside the gateway")
+    finally:
+        gateway.release()
+
+
+def test_the_listener_holds_the_lock_while_open_and_releases_it(tmp_path: Path) -> None:
+    with hil.listener_bus("can0", lock_dir=tmp_path, factory=_Listener) as bus:
+        assert isinstance(bus, _Listener)
+        assert bus.kwargs == {"interface": "socketcan", "channel": "can0"}
+        other = InterfaceLock(tmp_path / "can0.lock")
+        with pytest.raises(LockHeldError):
+            other.acquire()
+    assert bus.closed
+    other.acquire()
+    other.release()

@@ -30,12 +30,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import can
+from camp_tender.drivers.ids_can import InterfaceLock, LockHeldError
 
 BITRATE = 250_000
 BENCH_ACK = "bench-only-no-coach-connected"
@@ -168,6 +170,35 @@ def check_link(config: HarnessConfig, link: LinkInfo) -> None:
             f"{config.channel} must use restart-ms 0, so bus-off stays off; "
             f"it reports {link.restart_ms}"
         )
+
+
+LOCK_DIR = Path("/run/camp-tender")
+"""Where the gateway and camp-tenderctl take their interface locks."""
+
+
+@contextmanager
+def listener_bus(
+    channel: str,
+    *,
+    lock_dir: Path = LOCK_DIR,
+    factory: Callable[..., can.BusABC] = can.Bus,
+) -> Iterator[can.BusABC]:
+    """Open a HAT channel as a listener, holding the lock that makes one process its owner."""
+    lock = InterfaceLock(lock_dir / f"{channel}.lock")
+    try:
+        lock.acquire()
+    except LockHeldError as exc:
+        raise HarnessRefused(
+            f"{exc}. Stop the gateway first: docker compose --profile can stop camp-tender"
+        ) from exc
+    try:
+        bus = factory(interface="socketcan", channel=channel)
+        try:
+            yield bus
+        finally:
+            bus.shutdown()
+    finally:
+        lock.release()
 
 
 def open_bus(
@@ -508,11 +539,8 @@ def _run_three_node(bus: GuardedBus, args: argparse.Namespace) -> int:
     if args.dry_run:
         raise HarnessRefused("three-node has nothing to check without transmitting")
     check_link(HarnessConfig(Backend.SOCKETCAN, args.listener), read_link(args.listener))
-    listener = can.Bus(interface="socketcan", channel=args.listener)
-    try:
+    with listener_bus(args.listener) as listener:
         result = three_node_check(bus, listener, count=args.count)
-    finally:
-        listener.shutdown()
     print(result)
     return 0 if result.passed else 1
 
