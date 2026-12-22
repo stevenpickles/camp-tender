@@ -28,8 +28,9 @@ Date: ____________  Location: ____________  Outside temp: ______  Shore / batter
 - [ ] OCTP firmware version, from its settings screen: ____________
 - [ ] BLE pairing: ☐ Connect button, on the panel or on screen ☐ PIN sticker only ☐ both
 - [ ] PIN sticker located. Do not write it here.
-- [ ] Owner's manual and warranty guide: Brinkley publishes editions for ranges of serial numbers. Edition
-      dates that cover this coach: manual ____________ warranty guide ____________ (the serial stays private).
+- [ ] Owner's manual and warranty guide: Brinkley publishes editions for ranges of serial numbers (owner's
+      brief). Edition dates that cover this coach: manual ____________ warranty guide ____________ (the serial
+      stays private).
 - [ ] Main controller is a pass-through Unity board? ☐ yes ☐ no ☐ unsure. Marking, for example X4: ____________
       (owner's brief: pass-through Unity X4. Unverified until seen.)
 - [ ] Its CAN ports: how many ______, pins in each ______ (owner's brief: 2-pin. Unverified until seen.) Photo ☐.

@@ -86,9 +86,10 @@ without `--privileged`. The gateway is Python asyncio.
 **every BLE equipment write disabled**:
 
 - `phurth/ha-onecontrol`, v1.0.60 or later. Each of these releases fixed something that matters
-  here, so never roll back below v1.0.60 (upstream release notes):
-  - v1.0.55: after a command from Home Assistant, the wall panel could stay locked out of that
-    device until the gateway was power-cycled. It matters even with writes off, because a
+  here, or may once the coach's gateway type is known at M2, so never roll back below v1.0.60
+  (upstream release notes):
+  - v1.0.55, on IDS-CAN (Unity) gateways: after a command from Home Assistant, the wall panel
+    could stay locked out of that device until the gateway was power-cycled. It matters even with writes off, because a
     rollback would bring the bug back for anyone who turns one on.
   - v1.0.56: on MyRvLink gateways, an entity could start showing, and switching, a different
     device after the gateway rebuilt its device table.
@@ -318,8 +319,9 @@ prove its own silence.
 
 - Galvanically isolated, with a hardware Silent Mode and **no internal 120 ohm resistor** (owner's
   brief; check the Kvaser manual).
-- Timestamps to 50 µs (owner's brief; check the Kvaser manual). That is finer than the HAT's
-  SocketCAN timestamps, so the Leaf is the reference when M3 and M5 compare traces.
+- Timestamps to 50 µs (owner's brief; check the Kvaser manual). Whether Linux records them, or a host
+  timestamp like the HAT's, is to be checked at M1B. Only then can the Leaf be the timing reference
+  when M3 and M5 compare traces.
 - Linux: mainline `kvaser_usb` through SocketCAN. The driver includes the Leaf v3's USB ID (verified
   in `rpi-6.18.y`). **Never install CANlib on the same host.**
 - Windows: CANlib with CanKing 7.
