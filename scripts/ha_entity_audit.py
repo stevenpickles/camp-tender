@@ -134,14 +134,23 @@ def write_reason(entity: Mapping[str, Any]) -> str | None:
     return f"unknown writable {domain} entity: not in the source this script was written for"
 
 
-# Home Assistant re-derives these when the device or integration is enabled again, so the
-# entity comes back with it (RegistryEntryDisabler, homeassistant/helpers/entity_registry.py).
-INHERITED_DISABLERS = frozenset({"config_entry", "device"})
+# RegistryEntryDisabler in homeassistant/helpers/entity_registry.py. Only these keep an entity
+# disabled. Home Assistant re-derives "config_entry" and "device" when the integration or device
+# is enabled again, so the entity comes back with it. Any other value counts as enabled.
+STAYS_DISABLED = frozenset({"user", "integration", "hass"})
+INHERITED = {"config_entry": "integration", "device": "device"}
 
 
 def _stays_disabled(entity: Mapping[str, Any]) -> bool:
     """Disabled in its own right, not only because its device or integration is."""
-    return entity.get("disabled_by") not in (None, *INHERITED_DISABLERS)
+    disabled_by = entity.get("disabled_by")
+    return isinstance(disabled_by, str) and disabled_by in STAYS_DISABLED
+
+
+def _inherited_from(entity: Mapping[str, Any]) -> str | None:
+    """ "device" or "integration" if the entity is disabled only through that, else None."""
+    disabled_by = entity.get("disabled_by")
+    return INHERITED.get(disabled_by) if isinstance(disabled_by, str) else None
 
 
 def _is_ours(name: object) -> bool:
@@ -177,8 +186,9 @@ def audit(
         label = NAMES.get(entry["domain"], entry["domain"])
         if entry.get("disabled_by") is not None:
             problems.append(
-                f"{label}: the integration is disabled. Enable it, then audit again: enabling it"
-                " also enables every entity it disabled"
+                f"{label}: the integration is disabled, so its entities cannot be audited."
+                " Delete it if it is not in use. Otherwise enable it, which also enables every"
+                " entity not disabled in its own right, then audit again"
             )
         if entry.get("pref_disable_new_entities") is not True:
             problems.append(f"{label}: turn OFF 'Enable newly added entities' in System options")
@@ -210,26 +220,34 @@ def audit(
             unused.discard(unique_id)
             notes.append(f"allowed on request: {entity_id} [{unique_id}]")
             continue
-        inherited = entity.get("disabled_by")
-        if inherited is not None:
+        parent = _inherited_from(entity)
+        if parent is not None:
             problems.append(
-                f"disabled only through its {inherited.replace('_', ' ')}, which re-enables it:"
-                f" {entity_id} [{unique_id}] {reason}. Disable the entity itself"
+                f"disabled only through its {parent}, and live again when that is enabled:"
+                f" {entity_id} [{unique_id}] {reason}. Home Assistant greys out the entity's own"
+                f" switch until then: enable the {parent}, then disable the entity straight away"
             )
             continue
-        problems.append(f"enabled: {entity_id} [{unique_id}] {reason}")
+        disabled_by = entity.get("disabled_by")
+        unknown = "" if disabled_by is None else f" (disabled_by {disabled_by!r} is not known)"
+        problems.append(f"enabled{unknown}: {entity_id} [{unique_id}] {reason}")
     problems.extend(
         f"--allow-light {unique_id} matches no enabled OneControl light with a stable ID"
         for unique_id in sorted(unused)
     )
     not_checked = sorted(
-        f"{entity.get('entity_id')} [{entity.get('platform')}]"
+        f"{entity.get('entity_id')} [{entity.get('platform')}]{_parent_note(entity)}"
         for entity in entities
         if not _is_ours(entity.get("platform"))
         and not _stays_disabled(entity)
         and str(entity.get("entity_id")).partition(".")[0] not in PASSIVE_DOMAINS
     )
     return Audit(tuple(problems), tuple(notes), tuple(not_checked))
+
+
+def _parent_note(entity: Mapping[str, Any]) -> str:
+    parent = _inherited_from(entity)
+    return "" if parent is None else f" (disabled only through its {parent})"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -280,13 +298,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.list:
         for entity in sorted(entities, key=lambda item: str(item.get("entity_id"))):
             if _is_ours(entity.get("platform")):
-                if _stays_disabled(entity):
-                    state = "disabled"
-                elif entity.get("disabled_by") is None:
-                    state = "ENABLED"
-                else:
-                    state = f"disabled by its {entity['disabled_by'].replace('_', ' ')} only"
-                print(f"{state:8} {entity['entity_id']}  [{entity.get('unique_id')}]")
+                state = "disabled" if _stays_disabled(entity) else "ENABLED"
+                line = f"{state:8} {entity['entity_id']}  [{entity.get('unique_id')}]"
+                print(line + _parent_note(entity))
     for note in result.notes:
         print(f"note: {note}")
     print("note: Home Assistant saves changes up to 3 minutes late; wait, or restart it first")
@@ -295,7 +309,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         " check that ha_onecontrol.hold_cover is not offered"
     )
     if result.not_checked:
-        print("NOT CHECKED, review by hand: enabled entities of other integrations")
+        print(
+            "NOT CHECKED, review by hand: enabled entities of other integrations, or ones that"
+            " come back with their device or integration"
+        )
         for line in result.not_checked:
             print(f"  {line}")
     for problem in result.problems:

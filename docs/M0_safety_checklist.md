@@ -159,7 +159,9 @@ For each: open the entity, settings, turn **Enabled** off. Names are from the so
 your coach, so write the real entity ID beside each.
 
 Disable each entity itself. Disabling its device or the integration does not count: Home Assistant enables the
-entity again when the device or integration is, and the audit fails it.
+entity again when the device or integration is, and the audit fails it. While the device or integration is
+disabled, the entity's own **Enabled** switch is greyed out, so enable the parent first, then disable the entity
+straight away.
 
 **OneControl v1.0.62**
 
@@ -209,7 +211,9 @@ Without `--only`, the audit also requires the Watchdog integration and fails unt
 - [ ] Restart Home Assistant and run the audit again. Same result.
 - [ ] Run it again after 24 h, since devices can be discovered late.
 
-**Pass:** every box above. **Fail:** disable the integration, fix it, then start section 6 again.
+**Pass:** every box above. **Fail:** fix each problem listed, then start section 6 again. To stop the
+integration meanwhile, disable it (emergency step 4). Enable it again before fixing: every entity not disabled
+in its own right is live from then on, so disable the listed ones straight away.
 
 Result: ____________  Date: ____________
 

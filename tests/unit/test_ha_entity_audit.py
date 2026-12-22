@@ -140,10 +140,31 @@ def test_an_entity_disabled_only_through_its_parent_counts_as_enabled(
     assert run(audit, tmp_path, entities) == 1
     out = capsys.readouterr().out
     assert "switch.power_relay" in out
-    assert "Disable the entity itself" in out
+    assert "then disable the entity straight away" in out
     # Read-only entities disabled the same way are no problem.
     sensor = watchdog("sensor.l2_power", "l2_power") | {"disabled_by": parent}
     assert run(audit, tmp_path, [*CLEAN, sensor]) == 0
+
+
+@pytest.mark.parametrize("value", ["user", "integration", "hass"])
+def test_these_keep_an_entity_disabled(audit: Any, tmp_path: Path, value: str) -> None:
+    relay = watchdog("switch.relay_2", "relay") | {"disabled_by": value}
+    assert run(audit, tmp_path, [*CLEAN, relay]) == 0
+
+
+@pytest.mark.parametrize("value", ["", False, 0, "bogus", "USER", ["user"], "config_entry"])
+def test_any_other_disabled_by_counts_as_enabled(audit: Any, tmp_path: Path, value: object) -> None:
+    """Home Assistant loads a falsy value as enabled; an unknown one may be new."""
+    button = watchdog("button.reset_energy", "energy_reset") | {"disabled_by": value}
+    assert run(audit, tmp_path, [*CLEAN, button]) == 1
+
+
+def test_an_allowed_light_needs_no_disabling(audit: Any, tmp_path: Path) -> None:
+    """Allowing a light is a deliberate choice, whatever its device is doing."""
+    unique_id = f"{MAC}_light_fn0001_01"
+    light = onecontrol("light.porch", "light_fn0001_01") | {"disabled_by": "device"}
+    assert light["unique_id"] == unique_id
+    assert run(audit, tmp_path, [*CLEAN, light], None, "--allow-light", unique_id) == 0
 
 
 def test_a_disabled_integration_cannot_pass(audit: Any, tmp_path: Path) -> None:
@@ -166,10 +187,13 @@ def test_list_says_which_entities_come_back(
     audit: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     relay = watchdog("switch.relay_2", "relay") | {"disabled_by": "device"}
-    run(audit, tmp_path, [*CLEAN, relay], None, "--list")
-    out = capsys.readouterr().out
-    assert "disabled by its device only switch.relay_2" in out
-    assert "disabled switch.generator" in out
+    trip = watchdog("button.trip", "trip_restart") | {"disabled_by": "config_entry"}
+    run(audit, tmp_path, [*CLEAN, relay, trip], None, "--list")
+    lines = capsys.readouterr().out.splitlines()
+    through = "(disabled only through its"
+    assert f"ENABLED  switch.relay_2  [{ENTRY}_relay] {through} device)" in lines
+    assert f"ENABLED  button.trip  [{ENTRY}_trip_restart] {through} integration)" in lines
+    assert f"disabled switch.generator  [{MAC}_gen_switch_0001]" in lines
 
 
 def test_settings_that_could_undo_the_lockdown_fail(audit: Any, tmp_path: Path) -> None:
@@ -231,7 +255,7 @@ def test_other_integrations_are_listed_not_passed_silently(
     assert "cover.slide [myrv]" in listed
     assert "button.hidden [esphome]" in listed, "a hidden entity can still be called"
     assert "brand_new_domain.thing [something]" in listed
-    assert "switch.comes_back [mqtt]" in listed, "its device would enable it again"
+    assert "switch.comes_back [mqtt] (disabled only through its device)" in listed
     assert "sensor.soc" not in out
     assert "switch.off" not in out
     assert "PASS for OneControl and Hughes Power Watchdog only" in out
