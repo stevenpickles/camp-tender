@@ -8,12 +8,17 @@ Notable changes to camp-tender. The format follows
 
 ## [0.1.0] - 2026-12-22
 
+First release. The Changed and Security sections record what changed during
+development before it, not fixes to an earlier release.
+
 ### Added
 
 - M0 software foundation: in-memory state store, default-deny gatekeeper,
   listen-only IDS-CAN driver, read-only Victron GX driver, REST and WebSocket
   API, telemetry-only MQTT, Compose stack, host units, bench scripts, tests and
   runbooks. No hardware has been validated yet.
+- `camp-tenderctl` (`capture`, `frame-diff`, `trace-compare`) and
+  `scripts/ha_entity_audit.py`, which the M0 and M1 runbooks use.
 - CI starts the gateway image on amd64 and arm64 and checks its health check, API and
   clean stop.
 
