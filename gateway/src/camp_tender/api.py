@@ -24,7 +24,7 @@ from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from camp_tender.config import validate_token
 from camp_tender.drivers.base import CommandDriver
-from camp_tender.gatekeeper import AuthorizedCommand, Gatekeeper
+from camp_tender.gatekeeper import Gatekeeper
 from camp_tender.models import (
     CommandAction,
     CommandDenied,
@@ -245,6 +245,7 @@ def create_app(
             store.set_pending(device, command.request_id, _requested(command))
         execution = asyncio.ensure_future(driver.execute(authorized))
         watcher = asyncio.create_task(_until_disconnected(request))
+        revoked = False
         try:
             ended: _NotSentError | None = None
             try:
@@ -255,14 +256,18 @@ def create_app(
             if ended is None and not execution.done():
                 ended = _NotSentError(499, "client_disconnected")
             if ended is not None:
-                await _settle(command, authorized, execution, ended)
+                # Taken back before waiting: see _settle.
+                revoked = gatekeeper.revoke(authorized)
+                await _settle(command, execution, ended)
             execution.result()
         finally:
             # Whatever ended the request, a command not yet redeemed dies with it. Revoking
             # comes first, before any await, so that a cancelled request is covered too.
-            if not gatekeeper.revoke(authorized) and not execution.done():
+            revoked = gatekeeper.revoke(authorized) or revoked
+            if not revoked and not execution.done():
+                # Redeemed, or voided by the gatekeeper: the "redeemed" log line says which.
                 logger.warning(
-                    "command %s was redeemed and may still be sent after its request ended",
+                    "command %s could not be revoked and may still be sent after its request ended",
                     command.request_id,
                 )
             execution.cancel()
@@ -272,19 +277,15 @@ def create_app(
                 store.clear_pending(device, command.request_id)
 
     async def _settle(
-        command: CommandRequest,
-        authorized: AuthorizedCommand,
-        execution: asyncio.Future[None],
-        ended: _NotSentError,
+        command: CommandRequest, execution: asyncio.Future[None], ended: _NotSentError
     ) -> None:
-        """The request ended before its command did: stop the command, or learn that it went.
+        """The request ended before its command did, which the caller has just revoked.
 
         A transmit job already running on the CAN thread cannot be cancelled, so cancelling
         only its task would let it redeem and send after the answer. Revoked, it is refused
         at redeem instead, unless it has redeemed already. Waiting for it lets the answer
         say which.
         """
-        gatekeeper.revoke(authorized)
         done, _ = await asyncio.wait({execution}, timeout=SETTLE_TIMEOUT_S)
         if not done:
             gatekeeper.inhibit("a transmit job did not finish after its request ended")

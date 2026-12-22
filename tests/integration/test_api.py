@@ -367,6 +367,7 @@ class ThreadedDriver:
         self.reached = threading.Event()
         self.release = threading.Event()
         self.submitted = asyncio.Event()
+        self.revokes: list[bool] = []  # what each call to the gatekeeper's revoke returned
         self.sent: list[NodeDescriptor] = []
         self.refused: list[DenyReason] = []
         self.worker = ThreadPoolExecutor(1)
@@ -477,8 +478,9 @@ def threaded(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[...
 
     def revoke_then_release(command: AuthorizedCommand) -> bool:
         taken_back = revoke(command)
-        if release_on_revoke:
-            for driver in made:
+        for driver in made:
+            driver.revokes.append(taken_back)
+            if release_on_revoke:
                 driver.release.set()
         return taken_back
 
@@ -614,4 +616,28 @@ async def test_a_cancelled_request_logs_a_command_it_can_no_longer_stop(
             await request
     await finished(driver)
     assert len(driver.sent) == 1
-    assert "was redeemed and may still be sent after its request ended" in caplog.text
+    assert "could not be revoked and may still be sent after its request ended" in caplog.text
+
+
+async def test_a_request_cancelled_while_it_settles_does_not_claim_the_command_went(
+    rig: Rig,
+    store: StateStore,
+    threaded: Callable[..., ThreadedDriver],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Revoked once already, the second revoke finds nothing. That is not a redeem."""
+    driver = threaded("before_redeem", release=False)
+    leave = asyncio.Event()
+    request = start(rig, store, driver, leave)
+    await reached(driver)
+    with caplog.at_level(logging.WARNING, logger="camp_tender.api"):
+        leave.set()
+        await until(lambda: driver.revokes == [True])  # now waiting in _settle
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    driver.release.set()
+    await finished(driver)
+    assert driver.sent == []
+    assert driver.refused == [DenyReason.NOT_AUTHORIZED]
+    assert "may still be sent" not in caplog.text
