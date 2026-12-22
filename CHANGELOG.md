@@ -26,7 +26,7 @@ Notable changes to camp-tender. The format follows
   handler, is revoked. The answer, or the log, says whether it was sent. Before, a
   transmit job already running could send after the 499 or 504.
 - Request IDs are kept only for requests that carry an issued ticket and pass the rate
-  limit. Junk filled the ID memory in about a minute, refusing every command until a
+  limit. Junk filled the ID memory as fast as requests could be sent, refusing every command until a
   restart; it now takes over 5 hours.
 - The allowlist refuses never-writable raw device types (slide or awning motor,
   generator, leveler) at startup, whatever class the entry claims.

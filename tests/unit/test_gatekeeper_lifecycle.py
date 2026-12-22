@@ -294,6 +294,28 @@ def test_ticketed_requests_fill_the_request_id_memory_no_faster_than_the_rate_li
         rig.gate.authorize(rig.request())
 
 
+@pytest.mark.parametrize("refusal", ["inhibited", "bad_nonce", "rate_limited"])
+def test_an_id_refused_before_it_could_be_granted_still_works_once(refusal: str) -> None:
+    """Its ticket is gone, but no grant was ever possible, so the ID replays nothing."""
+    rig = Rig(rate_limit=1)
+    request_id = uuid4()
+    first = rig.request(request_id=request_id)
+    if refusal == "inhibited":
+        rig.gate.inhibit("test")
+    elif refusal == "bad_nonce":
+        first = first.model_copy(update={"boot_nonce": "from-before-a-restart"})
+    else:
+        rig.gate.redeem(rig.gate.authorize(rig.request()))  # uses up the one slot
+    assert rig.denied(first).value == refusal
+    if refusal == "inhibited":
+        rig.gate.reset_fault()
+    rig.clock.advance(1.0)
+    rig.inventory.nodes = [rig.node(0x40, identity())]
+    rig.gate.redeem(rig.gate.authorize(rig.request(request_id=request_id)))
+    rig.clock.advance(1.0)
+    assert rig.denied(rig.request(request_id=request_id)) is DenyReason.DUPLICATE_REQUEST
+
+
 def test_an_id_first_seen_without_a_ticket_still_works_once(rig: Rig) -> None:
     """Nothing was ever authorized under it, so using it later replays nothing."""
     request_id = uuid4()

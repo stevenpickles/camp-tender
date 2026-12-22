@@ -4,8 +4,8 @@ A command passes three steps, and the authority to write shrinks at each one:
 
 1. ``issue_ticket``: a random, single-use ticket. Its 2 s lifetime starts here and
    covers everything that follows, up to the final check before the frame is sent.
-2. ``authorize``: consumes the ticket and the request ID, then checks the allowlist
-   entry against the live inventory.
+2. ``authorize``: consumes the ticket, and the request ID once the request is within
+   the rate limit, then checks the allowlist entry against the live inventory.
 3. ``redeem``: runs immediately before each frame, reads the live inventory again,
    and returns the node to use. The driver must take the address from that return
    value. On IDS-CAN a relay ON and a motor FORWARD are the same frame, and addresses
@@ -346,7 +346,11 @@ class Gatekeeper:
             )
 
     def authorize(self, request: CommandRequest) -> AuthorizedCommand:
-        """Check a request and return a one-use command. Any failure still uses it up."""
+        """Check a request and return a one-use command.
+
+        Any failure uses up the ticket. The request ID is used up too, unless the request
+        was refused before it could ever be granted (inhibit, nonce, duplicate, rate).
+        """
         with self._lock:
             try:
                 command = self._authorize(request)
@@ -422,7 +426,7 @@ class Gatekeeper:
         log.warning("latched fault reset by operator")
 
     def _authorize(self, request: CommandRequest) -> AuthorizedCommand:
-        # Consume first, so that no later failure leaves something to retry with.
+        # Consume the ticket first, so that no later failure leaves it to retry with.
         ticket = self._tickets.pop(request.ticket, None)
         now = self._now()
         self._require_not_inhibited()
