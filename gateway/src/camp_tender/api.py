@@ -23,7 +23,7 @@ from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from camp_tender.config import validate_token
 from camp_tender.drivers.base import CommandDriver
-from camp_tender.gatekeeper import Gatekeeper
+from camp_tender.gatekeeper import AuthorizedCommand, Gatekeeper
 from camp_tender.models import (
     CommandAction,
     CommandDenied,
@@ -46,6 +46,12 @@ SEND_TIMEOUT_S = 5.0
 """A client that cannot take a message for this long is dropped, not buffered for."""
 COMMAND_TIMEOUT_S = 2.0
 """An outer bound on the request. The gatekeeper enforces the TTL itself, before each frame."""
+SETTLE_TIMEOUT_S = 5.0
+"""How long a request that ended early waits for a transmit job already running.
+
+Such a job is bounded (a netlink read, a capped drain, a non-blocking send), so one that
+takes longer than this is stuck, and the gatekeeper latches a fault.
+"""
 
 # WebSocket close codes. The 44xx ones are from the range reserved for applications.
 WS_POLICY = 1008
@@ -67,8 +73,13 @@ _FORBIDDEN = frozenset(
 _INTERNAL = {"last_rx_monotonic", "last_valid_sample_monotonic", "last_change_monotonic"}
 
 
-class _ClientGoneError(Exception):
-    """The client disconnected before its command finished."""
+class _NotSentError(Exception):
+    """The request ended before its command did, and the command was not sent."""
+
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
 
 
 class _Auth:
@@ -194,12 +205,12 @@ def create_app(
             await _execute(command, request, command_driver)
         except CommandDenied as exc:
             return _denied(exc)
+        except _NotSentError as exc:
+            logger.warning("command %s not sent: %s", command.request_id, exc.reason)
+            return _error(exc.status, exc.reason, "nothing was sent")
         except TimeoutError:
             logger.warning("command %s timed out", command.request_id)
             return _error(504, "timeout", "the outcome is unknown; check the reported state")
-        except _ClientGoneError:
-            logger.warning("command %s cancelled: client disconnected", command.request_id)
-            return _error(499, "client_disconnected")
         except Exception:
             logger.exception("command %s failed in the driver", command.request_id)
             return _error(502, "driver_error", "the outcome is unknown; check the reported state")
@@ -226,18 +237,54 @@ def create_app(
         execution = asyncio.ensure_future(driver.execute(authorized))
         watcher = asyncio.create_task(_until_disconnected(request))
         try:
-            async with asyncio.timeout(COMMAND_TIMEOUT_S):
-                await asyncio.wait({execution, watcher}, return_when=asyncio.FIRST_COMPLETED)
-            if not execution.done():
-                raise _ClientGoneError
+            ended: _NotSentError | None = None
+            try:
+                async with asyncio.timeout(COMMAND_TIMEOUT_S):
+                    await asyncio.wait({execution, watcher}, return_when=asyncio.FIRST_COMPLETED)
+            except TimeoutError:
+                ended = _NotSentError(504, "timeout")
+            if ended is None and not execution.done():
+                ended = _NotSentError(499, "client_disconnected")
+            if ended is not None:
+                await _settle(command, authorized, execution, ended)
             execution.result()
         finally:
-            # Neither task may outlive the request, whatever ended it.
+            # Whatever ended the request, its command does not outlive it. Revoking
+            # comes first, before any await, so that a cancelled request is covered too.
+            gatekeeper.revoke(authorized)
             execution.cancel()
             watcher.cancel()
             await asyncio.gather(execution, watcher, return_exceptions=True)
             if tracked:
                 store.clear_pending(device, command.request_id)
+
+    async def _settle(
+        command: CommandRequest,
+        authorized: AuthorizedCommand,
+        execution: asyncio.Future[None],
+        ended: _NotSentError,
+    ) -> None:
+        """The request ended before its command did: stop the command, or learn that it went.
+
+        A transmit job already running on the CAN thread cannot be cancelled, so cancelling
+        only its task would let it redeem and send after the answer. Revoked, it is refused
+        at redeem instead, unless it has redeemed already. Waiting for it lets the answer
+        say which.
+        """
+        gatekeeper.revoke(authorized)
+        done, _ = await asyncio.wait({execution}, timeout=SETTLE_TIMEOUT_S)
+        if not done:
+            gatekeeper.inhibit("a transmit job did not finish after its request ended")
+            raise TimeoutError
+        error = execution.exception()
+        if error is None:
+            logger.warning(
+                "command %s was redeemed before its request ended (%s), so it was sent",
+                command.request_id,
+                ended.reason,
+            )
+        elif isinstance(error, CommandDenied):
+            raise ended from error
 
     clients = 0
     unauthenticated = 0
