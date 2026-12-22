@@ -301,7 +301,9 @@ def test_an_id_refused_before_it_could_be_granted_still_works_once(refusal: str)
     request_id = uuid4()
     first = rig.request(request_id=request_id)
     if refusal == "inhibited":
-        rig.gate.inhibit("test")
+        # The one way a live ticket meets an inhibit: the clock steps back inside authorize,
+        # after the ticket is taken. Calling inhibit() here would void the ticket first.
+        rig.clock.now -= 1.0
     elif refusal == "bad_nonce":
         first = first.model_copy(update={"boot_nonce": "from-before-a-restart"})
     else:
