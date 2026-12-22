@@ -89,8 +89,8 @@ without `--privileged`. The gateway is Python asyncio.
   here, or may once the coach's gateway type is known at M2, so never roll back below v1.0.60
   (upstream release notes):
   - v1.0.55, on IDS-CAN (Unity) gateways: after a command from Home Assistant, the wall panel
-    could stay locked out of that device until the gateway was power-cycled. It matters even with writes off, because a
-    rollback would bring the bug back for anyone who turns one on.
+    could stay locked out of that device until the gateway was power-cycled. It matters even with
+    writes off, because a rollback would bring the bug back for anyone who turns one on.
   - v1.0.56: on MyRvLink gateways, an entity could start showing, and switching, a different
     device after the gateway rebuilt its device table.
   - v1.0.60: a stalled connection could leave every entity unavailable until Home Assistant

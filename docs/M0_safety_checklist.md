@@ -370,8 +370,9 @@ before relying on either. All write entities stay disabled, and the phones' OneC
 - [ ] The shore power STALE warning appeared only when the Watchdog really dropped out.
 - [ ] **The warning works.** At the end, disable the Watchdog integration. **Pass:** the STALE warning shows within
       about 15 s, and the "(1 min)" sensors show unavailable from the next minute. Enable it again: the warning
-      clears once data arrives. A negative age (the clock stepping back) cannot be forced here; it was checked
-      only once, in the pinned image, before M0.
+      clears once data arrives. This removes the entities, so it tests a missing value. A frozen value older
+      than 10 s, and a negative age (the clock stepping back), cannot be forced here: both were checked only
+      in the pinned image, before M0.
 - [ ] OCTP worked normally all through.
 - [ ] Entity audit still clean at the end, without `--only`.
 
