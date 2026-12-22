@@ -6,20 +6,21 @@ TRANSMITS on the bench bus. Neither HAT channel nor the Leaf may be connected to
         uv run pytest -m hil
 
 Before running, as root: Leaf and ``can1`` up in normal mode, ``can0`` up listen-only, all at
-250 kbit/s with restart-ms 0, and both HAT 120-ohm jumpers on.
+250 kbit/s with restart-ms 0, and both HAT 120-ohm jumpers on. Stop the gateway: the test takes
+the can0 lock, as the gateway does, and refuses while the gateway holds it.
 """
 
 from __future__ import annotations
 
 import os
 
-import can
 import pytest
 
 from tests.hil.kvaser_harness import (
     Backend,
     HarnessConfig,
     check_link,
+    listener_bus,
     open_bus,
     read_link,
     three_node_check,
@@ -36,10 +37,6 @@ def test_leaf_to_listen_only_can0() -> None:
     config = HarnessConfig(
         Backend.SOCKETCAN, leaf, silent=False, bench_ack=os.environ.get("CAMP_TENDER_HIL_ACK")
     )
-    listener = can.Bus(interface="socketcan", channel="can0")
-    try:
-        with open_bus(config) as bus:
-            result = three_node_check(bus, listener, count=1000)
-    finally:
-        listener.shutdown()
+    with listener_bus("can0") as listener, open_bus(config) as bus:
+        result = three_node_check(bus, listener, count=1000)
     assert result.passed, result

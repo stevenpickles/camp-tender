@@ -267,7 +267,8 @@ uv run --locked camp-tenderctl capture captures/test.log --duration 60
 - **Exit codes.** 0 is good. 1 means frames were lost or traces differ. 2 means bad input or no bus.
 
 **The three-node test.** This needs the Leaf plugged into the Pi, `can1` in normal mode and `can0` listen-only. `ip link` shows
-which name the Leaf got, here `can2`. It transmits, so nothing may be connected to the coach:
+which name the Leaf got, here `can2`. It transmits, so nothing may be connected to the coach. It takes the can0 lock, so
+stop the gateway first, as for a capture:
 
 ```
 sudo ip link set can2 down
@@ -402,7 +403,8 @@ curl -s http://127.0.0.1:8099/healthz
 ### B5. 100,000 frames
 
 **First, the script.** It checks both directions and compares every frame. Stop the gateway. Power off, unplug the Leaf, power on. can0
-leaves listen-only and transmits while it runs, so **nothing but can0 and can1 may be on the bus**.
+leaves listen-only and transmits while it runs, so **nothing but can0 and can1 may be on the bus**. It puts can0 back by restarting
+`camp-tender-can0`, so that must be active, with the installed script up to date (B0).
 
 ```
 sudo scripts/bench_can_loopback.sh --bench-not-connected-to-the-coach

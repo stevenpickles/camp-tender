@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import can
 import pytest
+from camp_tender.drivers.ids_can import InterfaceLock, LockHeldError
 from can.interfaces.kvaser import canlib
 
 from tests.hil import kvaser_harness as hil
@@ -38,6 +41,9 @@ def link(**changes: Any) -> LinkInfo:
 class Factory:
     """Stands in for ``can.Bus`` and records how it was called."""
 
+    opened: ClassVar[list[can.BusABC]] = []
+    """Every node made, so that each test's are closed after it, refused or not."""
+
     def __init__(self, listen_only: bool | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
         self.listen_only = listen_only
@@ -45,14 +51,27 @@ class Factory:
     def __call__(self, **kwargs: Any) -> can.BusABC:
         self.calls.append(kwargs)
         applied = kwargs.get("listen_only") if self.listen_only is None else self.listen_only
-        return hil.MockNetwork().node("x:y", listen_only=bool(applied))
+        node = hil.MockNetwork().node("x:y", listen_only=bool(applied))
+        Factory.opened.append(node)
+        return node
+
+
+@pytest.fixture(autouse=True)
+def _close_factory_nodes() -> Iterator[None]:
+    yield
+    while Factory.opened:
+        Factory.opened.pop().shutdown()
 
 
 @pytest.fixture
-def network(monkeypatch: pytest.MonkeyPatch) -> hil.MockNetwork:
+def network(monkeypatch: pytest.MonkeyPatch) -> Iterator[hil.MockNetwork]:
     fresh = hil.MockNetwork()
     monkeypatch.setattr(hil, "MOCK_NETWORK", fresh)
-    return fresh
+    yield fresh
+    # Tests that open nodes directly do not all close them.
+    for nodes in fresh.nodes.values():
+        for node in list(nodes):  # shutdown() takes the node out of this list
+            node.shutdown()
 
 
 def bench(**changes: Any) -> HarnessConfig:
@@ -149,16 +168,38 @@ def test_socketcan_refuses_a_link_in_the_wrong_mode(
     assert factory.calls == []
 
 
-def test_socketcan_opens_a_listen_only_link_from_any_driver() -> None:
+def test_socketcan_opens_only_the_leaf_even_when_silent() -> None:
+    """A HAT channel has one owner. Sniffing can0 here would bypass its lock."""
     factory = Factory()
+    with pytest.raises(HarnessRefused, match="camp-tenderctl capture"):
+        hil.open_bus(
+            HarnessConfig(Backend.SOCKETCAN, "can0"),
+            factory=factory,
+            link_reader=lambda _: link(listen_only=True, driver="mcp251x"),
+        )
+    assert factory.calls == []
     hil.open_bus(
-        HarnessConfig(Backend.SOCKETCAN, "can0"),
+        HarnessConfig(Backend.SOCKETCAN, "can2"),
         factory=factory,
-        link_reader=lambda _: link(listen_only=True, driver="mcp251x"),
+        link_reader=lambda _: link(listen_only=True),
     )
     assert factory.calls == [
-        {"interface": "socketcan", "channel": "can0", "receive_own_messages": False}
+        {"interface": "socketcan", "channel": "can2", "receive_own_messages": False}
     ]
+
+
+def test_the_listener_refuses_when_the_lock_folder_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def denied(self: Path) -> bool:
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "exists", denied)
+    with (
+        pytest.raises(hil.HarnessRefused, match="camp-tender group"),
+        hil.listener_bus("can0", lock_dir=tmp_path, factory=_Listener),
+    ):
+        pytest.fail("opened can0 without looking at the lock")
 
 
 def test_parse_link_reads_the_kernel_mode() -> None:
@@ -337,3 +378,58 @@ def test_cli_sniff_writes_a_candump_trace(
     args = ["sniff", "--backend", "mock", "--channel", "bench:leaf", "--out", str(out)]
     assert hil.main(args) == 0
     assert out.read_text().split()[2].upper() == "240#1234000100010000"
+
+
+class _Listener:
+    def __init__(self, **kwargs: Any) -> None:
+        self.kwargs = kwargs
+        self.closed = False
+
+    def shutdown(self) -> None:
+        self.closed = True
+
+
+def test_the_listener_refuses_while_the_gateway_holds_the_lock(tmp_path: Path) -> None:
+    """One process owns can0: the bench test must not open it beside the gateway."""
+    (tmp_path / "can0.lock").touch()  # tmpfiles makes it on the Pi
+    gateway = InterfaceLock(tmp_path / "can0.lock")
+    gateway.acquire()
+    try:
+        with (
+            pytest.raises(hil.HarnessRefused, match="Stop the gateway first"),
+            hil.listener_bus("can0", lock_dir=tmp_path, factory=_Listener),
+        ):
+            pytest.fail("opened can0 beside the gateway")
+    finally:
+        gateway.release()
+
+
+def test_the_listener_refuses_without_the_lock_file_tmpfiles_makes(tmp_path: Path) -> None:
+    """Made here, it would have the wrong owner and mode for the gateway's user."""
+    with (
+        pytest.raises(hil.HarnessRefused, match="tmpfiles"),
+        hil.listener_bus("can1", lock_dir=tmp_path, factory=_Listener),
+    ):
+        pytest.fail("opened a channel with no lock file")
+    assert not (tmp_path / "can1.lock").exists()
+
+
+def test_bench_paths_open_the_hat_only_through_the_locked_listener() -> None:
+    """Opening can0 directly would skip the lock again, with every test above still green."""
+    here = Path(__file__).parent
+    for name in ("test_bench.py", "kvaser_harness.py"):
+        text = (here / name).read_text(encoding="utf-8")
+        assert not re.search(r"\bBus\(|import Bus\b", text), name
+
+
+def test_the_listener_holds_the_lock_while_open_and_releases_it(tmp_path: Path) -> None:
+    (tmp_path / "can0.lock").touch()
+    with hil.listener_bus("can0", lock_dir=tmp_path, factory=_Listener) as bus:
+        assert isinstance(bus, _Listener)
+        assert bus.kwargs == {"interface": "socketcan", "channel": "can0"}
+        other = InterfaceLock(tmp_path / "can0.lock")
+        with pytest.raises(LockHeldError):
+            other.acquire()
+    assert bus.closed
+    other.acquire()
+    other.release()

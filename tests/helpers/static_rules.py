@@ -279,6 +279,23 @@ def can_service_problems(unit: str, script: str) -> list[str]:
         for line in links
         if re.search(r"\|\|(?! fail )|;\s*(true|exit 0)", line)
     ]
+    if not re.search(r"^Environment=CAN0_SPI_DEVICE=\S", "\n".join(active_lines(unit)), re.M):
+        found.append("the unit does not set CAN0_SPI_DEVICE")
+    joined = "\n".join(active_lines(script))
+    spi = (
+        (r'^\[ -n "\$\{CAN0_SPI_DEVICE:-\}" \]\s+\|\|\s+fail ', "CAN0_SPI_DEVICE is not required"),
+        (
+            r'^\[ "\$actual" = "\$CAN0_SPI_DEVICE" \]\s+\|\|\s+fail ',
+            "SPI device not compared",
+        ),
+        (r'^"txqlen": link\.get\("txqlen"\),$', "the queue length is not read back"),
+        (r'^"txqlen": 1,$', "the queue length is not required to be 1"),
+        (
+            r'^actual=\$\(basename "\$\(readlink -f "/sys/class/net/\$IFACE/device"\)"\)$',
+            "can0's SPI device is not read from sysfs",
+        ),
+    )
+    found += [problem for rule, problem in spi if not re.search(rule, joined, re.MULTILINE)]
     body = re.search(r"^fail\(\) \{\n(.*?)^\}", script, re.MULTILINE | re.DOTALL)
     if body is None or active_lines(body[1])[-1] != "exit 1":
         found.append("fail() does not end in a non-zero exit")

@@ -15,6 +15,8 @@ Hardware facts the operator must know:
   same host: both drivers claim the device. Windows uses CANlib.
 * On Linux, silent mode is a property of the link, set by root with ``ip link``. A program cannot
   request it per socket, so this harness reads it back and refuses to open a link in normal mode.
+* It opens only the Leaf (``kvaser_usb``). A HAT channel has one owner, so read one with
+  ``camp-tenderctl capture``, which takes its lock; the three-node test's listener takes it too.
 * Bus-off, a cut wire and a bitrate mismatch are done by hand (docs/M1_bench_qualification.md).
   This harness cannot produce them and does not pretend to.
 
@@ -30,12 +32,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import can
+from camp_tender.drivers.ids_can import InterfaceLock, LockHeldError
 
 BITRATE = 250_000
 BENCH_ACK = "bench-only-no-coach-connected"
@@ -170,6 +174,48 @@ def check_link(config: HarnessConfig, link: LinkInfo) -> None:
         )
 
 
+LOCK_DIR = Path("/run/camp-tender")
+"""Where the gateway and camp-tenderctl take their interface locks."""
+
+
+@contextmanager
+def listener_bus(
+    channel: str,
+    *,
+    lock_dir: Path = LOCK_DIR,
+    factory: Callable[..., can.BusABC] = can.Bus,
+) -> Iterator[can.BusABC]:
+    """Open a HAT channel as a listener, holding the lock that makes one process its owner."""
+    path = lock_dir / f"{channel}.lock"
+    try:
+        present = path.exists()
+    except OSError as exc:  # the folder is 2770, so a user outside the group cannot look
+        raise HarnessRefused(
+            f"cannot look in {lock_dir}: {exc}. Is your user in the camp-tender group, "
+            "after a new login? (M1 B0)"
+        ) from exc
+    if not present:
+        # Creating it here would give it the wrong owner and mode. tmpfiles makes it (M1 B0).
+        raise HarnessRefused(f"{path} does not exist: install the tmpfiles entry (M1 B0)")
+    lock = InterfaceLock(path)
+    try:
+        lock.acquire()
+    except LockHeldError as exc:
+        if "another process holds" in str(exc):
+            hint = "Stop the gateway first: docker compose --profile can stop camp-tender"
+        else:
+            hint = "Is your user in the camp-tender group, after a new login? (M1 B0)"
+        raise HarnessRefused(f"{exc}. {hint}") from exc
+    try:
+        bus = factory(interface="socketcan", channel=channel)
+        try:
+            yield bus
+        finally:
+            bus.shutdown()
+    finally:
+        lock.release()
+
+
 def open_bus(
     config: HarnessConfig,
     *,
@@ -182,7 +228,16 @@ def open_bus(
         raise HarnessRefused("transmit needs --bench-ack with the documented bench phrase")
     bus: can.BusABC
     if config.backend is Backend.SOCKETCAN:
-        check_link(config, link_reader(config.channel))
+        found = link_reader(config.channel)
+        if found.driver != KVASER_LINUX_DRIVER:
+            # A HAT channel has one owner, which takes its lock. Read one with
+            # camp-tenderctl capture, which takes the lock too.
+            raise HarnessRefused(
+                f"{config.channel} is driven by {found.driver or 'no driver'}, not "
+                f"{KVASER_LINUX_DRIVER}. "
+                "The harness opens only the Leaf; use camp-tenderctl capture for a HAT channel"
+            )
+        check_link(config, found)
         # python-can's socketcan bus has no listen_only option; the link check above is the guard.
         bus = factory(interface="socketcan", channel=config.channel, receive_own_messages=False)
     elif config.backend is Backend.KVASER:
@@ -508,11 +563,8 @@ def _run_three_node(bus: GuardedBus, args: argparse.Namespace) -> int:
     if args.dry_run:
         raise HarnessRefused("three-node has nothing to check without transmitting")
     check_link(HarnessConfig(Backend.SOCKETCAN, args.listener), read_link(args.listener))
-    listener = can.Bus(interface="socketcan", channel=args.listener)
-    try:
+    with listener_bus(args.listener) as listener:
         result = three_node_check(bus, listener, count=args.count)
-    finally:
-        listener.shutdown()
     print(result)
     return 0 if result.passed else 1
 
