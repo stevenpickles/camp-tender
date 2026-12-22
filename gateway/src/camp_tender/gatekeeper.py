@@ -422,23 +422,22 @@ class Gatekeeper:
     def _authorize(self, request: CommandRequest) -> AuthorizedCommand:
         # Consume first, so that no later failure leaves something to retry with.
         ticket = self._tickets.pop(request.ticket, None)
-        duplicate = request.request_id in self._request_ids
-        # Only a request carrying an issued ticket could ever become a command, so only its
-        # ID is kept. Junk without one, which needs no ticket to send, cannot fill the memory.
-        if not duplicate and ticket is not None:
+        now = self._now()
+        self._require_not_inhibited()
+        if request.boot_nonce != self._boot_nonce:
+            raise CommandDenied(DenyReason.BAD_NONCE)
+        if request.request_id in self._request_ids:
+            raise CommandDenied(DenyReason.DUPLICATE_REQUEST)
+        self._check_rate(now)
+        # Kept from here on, so that every later failure still uses the ID up. Only a request
+        # with an issued ticket, inside the rate limit, can become a command, so only its ID
+        # is kept: anything else fills the memory no faster than the rate limit allows.
+        if ticket is not None:
             if len(self._request_ids) >= self._max_request_ids:
                 raise CommandDenied(
                     DenyReason.RATE_LIMITED, "request ID memory is full, restart the gateway"
                 )
             self._request_ids.add(request.request_id)
-
-        now = self._now()
-        self._require_not_inhibited()
-        if request.boot_nonce != self._boot_nonce:
-            raise CommandDenied(DenyReason.BAD_NONCE)
-        if duplicate:
-            raise CommandDenied(DenyReason.DUPLICATE_REQUEST)
-        self._check_rate(now)
         if request.connection_epoch != self._connection_epoch:
             raise CommandDenied(DenyReason.STALE_CONNECTION_EPOCH)
         if ticket is None:

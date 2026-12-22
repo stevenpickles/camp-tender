@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from uuid import uuid4
 
 import pytest
@@ -270,6 +271,27 @@ def test_requests_without_an_issued_ticket_cannot_fill_the_request_id_memory(sta
     # With a memory of 3, ten stored IDs would refuse these as RATE_LIMITED.
     for _ in range(3):
         rig.gate.redeem(rig.gate.authorize(rig.request()))
+
+
+def test_ticketed_requests_fill_the_request_id_memory_no_faster_than_the_rate_limit() -> None:
+    """A token holder can get a ticket per request. Refused by the rate limit, its ID isn't kept."""
+    rig = Rig(max_request_ids=10, rate_limit=5)
+    outcomes: Counter[str] = Counter()
+    for _ in range(100):  # all at one instant
+        try:
+            rig.gate.redeem(rig.gate.authorize(rig.request()))
+            outcomes["sent"] += 1
+        except CommandDenied as denied:
+            outcomes[denied.reason.value] += 1
+    assert outcomes == {"sent": 5, "rate_limited": 95}
+    for _ in range(5):  # the memory still has room for 5: only the 5 sent were kept
+        rig.clock.advance(1.0)
+        rig.inventory.nodes = [rig.node(0x40, identity())]
+        rig.gate.redeem(rig.gate.authorize(rig.request()))
+    rig.clock.advance(1.0)
+    rig.inventory.nodes = [rig.node(0x40, identity())]
+    with pytest.raises(CommandDenied, match="memory is full"):
+        rig.gate.authorize(rig.request())
 
 
 def test_an_id_first_seen_without_a_ticket_still_works_once(rig: Rig) -> None:
