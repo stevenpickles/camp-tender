@@ -6,6 +6,8 @@ Notable changes to camp-tender. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
 ### Added
 
 - M0 software foundation: in-memory state store, default-deny gatekeeper,
