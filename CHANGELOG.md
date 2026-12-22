@@ -22,6 +22,10 @@ Notable changes to camp-tender. The format follows
 
 ### Security
 
+- The can0 script refuses to run without can0's SPI device, so a swapped can0/can1
+  cannot pass, and reads back the transmit queue length. The bench loopback puts
+  can0 back through its systemd unit.
+- The bench tests take the can0 lock, as the gateway does.
 - Home Assistant can call only BlueZ on the host's D-Bus, through a filtering proxy,
   so it cannot ask systemd to take `can0` out of listen-only.
 - The entity audit fails while an audited integration is disabled, and counts an
