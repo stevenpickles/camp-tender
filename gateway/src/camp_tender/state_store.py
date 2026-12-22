@@ -150,7 +150,8 @@ def _is_number(value: StateValue | None) -> bool:
 def _quality(value: StateValue | None, rx: float, period_s: float, now: float) -> Quality:
     period = max(period_s, MIN_PERIOD_S)
     age = now - rx
-    if value is None or age > UNAVAILABLE_AFTER_PERIODS * period:
+    # Written so that a NaN age, or one made negative by the clock stepping back, is refused.
+    if value is None or not 0 <= age <= UNAVAILABLE_AFTER_PERIODS * period:
         return Quality.UNAVAILABLE
     return Quality.STALE if age > STALE_AFTER_PERIODS * period else Quality.VALID
 
@@ -404,8 +405,11 @@ class StateStore:
             seq=old.seq,
             state_revision=old.state_revision,
             last_rx_monotonic=reading.rx if reading else old.last_rx_monotonic,
+            # A reading made only of nulls since a reconnect keeps the last valid time it had.
             last_valid_sample_monotonic=(
-                reading.last_valid_rx if reading else old.last_valid_sample_monotonic
+                reading.last_valid_rx
+                if reading is not None and reading.last_valid_rx is not None
+                else old.last_valid_sample_monotonic
             ),
             last_change_monotonic=now if changed else old.last_change_monotonic,
             pending_command_id=pending[0] if pending else None,
