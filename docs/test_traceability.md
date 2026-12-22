@@ -28,7 +28,7 @@ Each name was checked against the suite, and its test read. Put `test_` in front
 
 What these tests do not cover:
 
-- **vcan** tests need Linux with `vcan0`. **broker**, **image** and D-Bus proxy (B16) tests need Docker (`pytest -m docker`). CI runs them all; elsewhere they skip.
+- **vcan** tests need Linux with `vcan0`. **broker**, **image** and two of the D-Bus proxy (B16) tests need Docker (`pytest -m docker`). CI runs them all; elsewhere they skip.
 - **image** starts the gateway container without a network, so it has no `can0` and no broker.
 - Bus-off, overruns and wrong CAN modes are simulated, by a fake controller state, fake error frames and made-up kernel messages. No test here has touched an MCP2515.
 - `tests/hil/test_bench.py` (`pytest -m hil`) has never run. It waits for M1B.
