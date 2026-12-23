@@ -6,6 +6,18 @@ Notable changes to camp-tender. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Release candidates: a `vX.Y.ZrcN` tag on `release/vX.Y.Z` publishes a GitHub
+  pre-release, a fixed build for a hardware session. Any tag that is neither a
+  release nor a candidate is refused. `dev` now carries `X.Y.Z.dev0`.
+
+### Changed
+
+- The release workflow checks the tag against `pyproject.toml` and `uv.lock`
+  separately. Before, it read only the lock, while its message named
+  `pyproject.toml`.
+
 ## [0.1.0] - 2026-12-22
 
 First release. The Changed and Security sections record what changed during
