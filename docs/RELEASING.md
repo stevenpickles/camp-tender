@@ -37,7 +37,7 @@ changelog says so.
 
 A hotfix is the same process with `release/vX.Y.Z` branched from `main`, except
 that `dev` keeps its version: in step 5, keep `dev`'s version line in
-`pyproject.toml` and `uv.lock`, and nothing else of its side.
+`pyproject.toml` and `uv.lock`, and take the rest of those two files from `main`.
 
 A release says that the software passed its checks. It does not say the coach
 hardware is validated: that is what the M1 to M6 gates record.
@@ -66,8 +66,8 @@ release, and says no more than a release does.
 5. When a candidate holds, set the version to `X.Y.Z`, re-date the entry, and go
    on from step 3 of the release.
 
-While a candidate is out, `dev` keeps adding to `[Unreleased]` entries that the
-release branch has already closed as `[X.Y.Z]`. So after the merge back in
+While a candidate is out, `dev` keeps adding entries to an `[Unreleased]`
+section that the release branch has already closed as `[X.Y.Z]`. So after the merge back in
 release step 5, compare `dev`'s `CHANGELOG.md` with the tag's
 (`git diff vX.Y.Z -- CHANGELOG.md`). Move every line that `vX.Y.Z` does not
 contain up under `[Unreleased]`, and delete the second copy of each
