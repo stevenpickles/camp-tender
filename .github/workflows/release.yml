@@ -1,7 +1,8 @@
 # Tagged releases. See docs/RELEASING.md.
 #
-# The tag must be on main and must match pyproject.toml, so a mistagged release
-# fails here instead of shipping something that misreports its own version.
+# A release tag vX.Y.Z must be on main, and a release candidate vX.Y.ZrcN on
+# release/vX.Y.Z; either must match pyproject.toml. A mistagged release fails
+# here instead of shipping something that misreports its own version.
 
 name: Release
 
@@ -29,16 +30,28 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      - name: Check the tag against main and pyproject.toml
+      - name: Check the tag against its branch and pyproject.toml
+        id: tag
         run: |
+          read -r kind branch <<< "$(python3 scripts/release_tag.py "$GITHUB_REF_NAME")"
+          [ -n "$branch" ] || {
+            echo "::error::$GITHUB_REF_NAME is not a release or candidate tag"; exit 1; }
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
           # First parents only: a commit that merely came in through a merged
-          # branch was never what main looked like.
-          git rev-list --first-parent origin/main > "$RUNNER_TEMP/main-commits"
-          grep -qx "$GITHUB_SHA" "$RUNNER_TEMP/main-commits" || {
-            echo "::error::$GITHUB_REF_NAME is not a commit of main"; exit 1; }
-          version="$(uv version --short --frozen)"
-          [ "v$version" = "$GITHUB_REF_NAME" ] || {
-            echo "::error::tag $GITHUB_REF_NAME but pyproject.toml says $version"; exit 1; }
+          # branch was never what the branch looked like.
+          # The full ref: a tag named origin/main would win over the branch.
+          git rev-list --first-parent "refs/remotes/origin/$branch" > "$RUNNER_TEMP/branch-commits" || {
+            echo "::error::$GITHUB_REF_NAME needs the branch $branch, which is not there"; exit 1; }
+          grep -qx "$GITHUB_SHA" "$RUNNER_TEMP/branch-commits" || {
+            echo "::error::$GITHUB_REF_NAME is not a commit of $branch"; exit 1; }
+          # Both files, spelled exactly as the tag: with --frozen, uv reports the
+          # lock's version, not pyproject.toml's.
+          project="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          locked="$(uv version --short --frozen)"
+          [ "v$project" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::tag $GITHUB_REF_NAME but pyproject.toml says $project"; exit 1; }
+          [ "v$locked" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::tag $GITHUB_REF_NAME but uv.lock says $locked: run uv lock"; exit 1; }
 
       # CI covers what this job does not repeat: vcan, the real broker, arm64 and
       # the dependency audit. Not finished yet? Wait, then re-run this job.
@@ -65,11 +78,13 @@ jobs:
             -o "dist/camp-tender-$GITHUB_REF_NAME-deploy.tar.gz" "$GITHUB_SHA"
           cd dist && sha256sum -- *.whl *.tar.gz > SHA256SUMS
 
+      # A candidate is a pre-release, so it never shows as the latest release.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ steps.tag.outputs.kind == 'rc' }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease="$PRERELEASE" \
             --title "camp-tender $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             dist/*.whl dist/*.tar.gz dist/SHA256SUMS
