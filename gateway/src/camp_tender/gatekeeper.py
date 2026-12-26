@@ -324,6 +324,15 @@ class Gatekeeper:
         with self._lock:
             return self._fault_reason is not None
 
+    @property
+    def controls(self) -> dict[str, tuple[CommandAction, ...]]:
+        """What a client may offer to control. An offer only: every command is still checked."""
+        return {
+            name: tuple(action for action in CommandAction if action in entry.actions)
+            for name, entry in self._allowlist.items()
+            if entry.enabled
+        }
+
     def issue_ticket(self) -> CommandTicket:
         with self._lock:
             now = self._now()

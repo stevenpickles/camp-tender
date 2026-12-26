@@ -318,6 +318,18 @@ async def test_ages_and_source_health_are_sent(
         assert client.of("delta")[-1]["records"][0]["age_ms"] == 0
 
 
+async def test_controls_are_in_hello_snapshot_and_heartbeat(
+    make_app: Callable[..., FastAPI],
+) -> None:
+    async with WsClient(make_app(heartbeat_s=0.01), header=f"Bearer {TOKEN}") as client:
+        await until(lambda: client.of("heartbeat"))
+        actions = ["turn_on", "turn_off", "set_brightness"]
+        for kind in ("hello", "snapshot", "heartbeat"):
+            message = client.of(kind)[0]
+            assert message["controls"] == {"light.test": {"actions": actions}}
+            assert message["commands_available"] is False, "no driver here can transmit"
+
+
 async def test_source_health_is_in_the_heartbeat(
     make_app: Callable[..., FastAPI], store: StateStore
 ) -> None:
