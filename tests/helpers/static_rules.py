@@ -300,3 +300,25 @@ def can_service_problems(unit: str, script: str) -> list[str]:
     if body is None or active_lines(body[1])[-1] != "exit 1":
         found.append("fail() does not end in a non-zero exit")
     return found
+
+
+def can0_device_problems(unit: str, udev: str) -> list[str]:
+    """The can0 unit and the udev rule must name the same SPI device for can0.
+
+    If they drift apart, udev pins can0 to one controller and the unit refuses it, so
+    can0 never comes up. It only checks that they agree: if both name the wrong
+    controller, it passes. Only the connector test in M1 B1 catches that.
+    """
+    found = []
+    env = re.findall(r"^Environment=CAN0_SPI_DEVICE=(\S+)$", "\n".join(active_lines(unit)), re.M)
+    names = re.findall(r'KERNELS=="([^"]+)",\s*NAME="can0"$', "\n".join(active_lines(udev)), re.M)
+    if len(env) != 1:
+        found.append(f"the unit sets CAN0_SPI_DEVICE {len(env)} times")
+    if len(names) != 1:
+        found.append(f"the udev rule names can0 {len(names)} times")
+    if len(env) == 1 and len(names) == 1 and env[0] != names[0]:
+        found.append(f"the unit says {env[0]}, the udev rule says {names[0]}")
+    others = re.findall(r'KERNELS=="([^"]+)",\s*NAME="can1"$', "\n".join(active_lines(udev)), re.M)
+    if names and names[0] in others:
+        found.append(f"the udev rule puts can0 and can1 on {names[0]}")
+    return found

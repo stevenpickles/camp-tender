@@ -1,22 +1,26 @@
 # Keep the interface names tied to the HAT's connectors, whatever order the two
 # controllers are probed in. Install as /etc/udev/rules.d/99-can-spi.rules.
 #
-# UNVERIFIED_UNTIL_M1B: the KERNELS values are placeholders that match nothing, so
-# this file does nothing until it is filled in. TODO(M1B):
+# Waveshare 2-CH CAN HAT (SKU 17912) with host/config_txt_snippet.txt. The
+# schematic and the wiki put connector CAN0 on chip select CE0, which is spi0.0,
+# and CAN1 on CE1, spi0.1. The kernel found both controllers there on the bench Pi on
+# 2026-12-26, but names them in probe order: with the overlay lines the other way
+# round from host/config_txt_snippet.txt, spi0.1 became can0 on every boot.
 #
-#   1. With the HAT fitted, list what the kernel calls each controller:
-#        udevadm info --attribute-walk --path=/sys/class/net/can0 | grep -m3 KERNELS
-#        udevadm info --attribute-walk --path=/sys/class/net/can1 | grep -m3 KERNELS
-#      Use the value that looks like spi<bus>.<chip select>.
-#   2. Find out which connector it is: send from the Kvaser into the connector
-#      labelled CAN_0 and see which interface receives.
-#   3. Put the values below, then:
-#        sudo udevadm control --reload && sudo reboot
-#   4. Repeat step 1. The names must be right after three reboots.
+# UNVERIFIED_UNTIL_M1B: which connector is which comes from the schematic, not a test.
+# TODO(M1B): send from the Kvaser into the connector labelled CAN0 and check that
+# can0 receives. Until then, nothing on can0 counts as the CAN0 connector.
+#
+# After installing or changing this file:
+#   sudo udevadm control --reload && sudo reboot
+#   readlink -f /sys/class/net/can0/device    must end in spi0.0
+# The names must be right after five reboots (M1 B1).
 #
 # udev cannot swap two names that are both taken. If the kernel has them the wrong
-# way round, the rename fails and is logged. host/camp-tender-can0.service then
-# refuses to start, because it checks the SPI device behind can0 itself.
+# way round, the rename fails and is logged ("File exists", seen on the bench Pi).
+# can0 then stays down: systemd never starts host/camp-tender-can0.service, and
+# if it did, the script checks the SPI device behind can0 and refuses. That
+# refusal has not yet fired on hardware.
 
-SUBSYSTEM=="net", ACTION=="add", KERNELS=="TODO_M1B_SPI_DEVICE_OF_CAN_0", NAME="can0"
-SUBSYSTEM=="net", ACTION=="add", KERNELS=="TODO_M1B_SPI_DEVICE_OF_CAN_1", NAME="can1"
+SUBSYSTEM=="net", ACTION=="add", KERNELS=="spi0.0", NAME="can0"
+SUBSYSTEM=="net", ACTION=="add", KERNELS=="spi0.1", NAME="can1"

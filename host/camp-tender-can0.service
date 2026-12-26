@@ -1,11 +1,11 @@
-# Brings up can0, listen-only, at 250 kbit/s. TODO(M1B): fill in CAN0_SPI_DEVICE.
+# Brings up can0, listen-only, at 250 kbit/s.
 #
 #   sudo install -m 0755 scripts/can0_listen_only.sh /usr/local/sbin/camp-tender-can0
 #   sudo install -m 0644 host/camp-tender-can0.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now camp-tender-can0
 #
-# There is no unit for can1, on purpose. Both channels share one isolated ground,
-# and nothing on the coach may use the second one. Only the bench script raises it.
+# There is no unit for can1, on purpose. Both channels share one isolated ground
+# (schematic), and nothing on the coach may use the second one. Only the bench script raises it.
 #
 # After a bus-off, can0 stays down (restart-ms 0). Find the cause first, then:
 #   sudo systemctl restart camp-tender-can0
@@ -18,10 +18,10 @@ After=sys-subsystem-net-devices-can0.device
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# The SPI device behind the connector labelled CAN_0, like spi<bus>.<chip select>.
-# See 99-can-spi.rules. The placeholder matches nothing, so the unit fails with can0
-# down until this is filled in.
-Environment=CAN0_SPI_DEVICE=TODO_M1B_SPI_DEVICE_OF_CAN_0
+# The SPI device the Waveshare schematic puts behind connector CAN0 (CE0).
+# See 99-can-spi.rules, which also says what is still unverified. If can0 is on any
+# other device, the script refuses and leaves can0 down.
+Environment=CAN0_SPI_DEVICE=spi0.0
 # The script reads the settings back, and leaves can0 down if listen-only is not on.
 # It also explains why one-shot is not set.
 ExecStart=/usr/local/sbin/camp-tender-can0

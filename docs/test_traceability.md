@@ -75,7 +75,7 @@ What these tests do not cover:
 | B10 | Overruns are counted and reported | **driver** `overruns_are_counted`, `unknown_drop_count_keeps_receiving_but_never_transmits` | M1B B6 | M0, M1B |
 | B11 | No loss over 100,000 frames | Manual only | M1B B5 | M1B |
 | B13 | Transmit mode is refused on every real CAN interface, whatever encoder is fitted | **link** `transmit_is_blocked_on_anything_but_vcan_and_says_why`, `an_encoder_does_not_unblock_a_real_interface`; **config** `transmit_cannot_be_configured` | None | M0 |
-| B14 | The host script sets listen-only, 250 kbit/s, `restart-ms 0`, a queue of 1 and no one-shot, and refuses without can0's SPI device, or fails (checked as text only) | **arch** `can0_service_configures_listen_only_or_fails`, `weakened_can0_setup_is_detected`, `nothing_turns_one_shot_on` | M1B B2, B4 | M0, M1B |
+| B14 | The host script sets listen-only, 250 kbit/s, `restart-ms 0`, a queue of 1 and no one-shot, and refuses without can0's SPI device, or fails (checked as text only) | **arch** `can0_service_configures_listen_only_or_fails`, `weakened_can0_setup_is_detected`, `nothing_turns_one_shot_on`, `can0_unit_and_udev_rule_name_the_same_device`, `can0_device_drift_is_detected` | M1B B2, B4 | M0, M1B |
 | B15 | No other process can send on `can0` | **Not met.** Only listen-only prevents it; see [M5 blockers](ARCHITECTURE.md#m5-blockers) | M1B B3 | M1B, M5 |
 | B16 | Home Assistant can call BlueZ on the host's D-Bus and no other service | `tests/integration/test_dbus_proxy.py`: `only_bluez_can_be_called_through_the_filter`, `without_the_filter_the_same_calls_get_through`, `the_unit_names_bluez_and_nothing_else`, `no_container_gets_the_host_bus`. Stand-in services on a private bus, not a Pi | M0 section 4, M2 section 9 | M0, M2 |
 | B12 | Upstream frame facts match this coach | None until captures exist | M3 capture | M3 |
@@ -118,7 +118,7 @@ What these tests do not cover:
 | X2 | Integrations match the pinned commit, and OneControl is never below v1.0.60 | Manual only | M0 sections 3, 4, 10b | M0, M4 |
 | X3 | The Watchdog's own protection stays on | Manual only | M0 5d and 10b, M2 section 4 | M0, M2, M4 |
 | X4 | Rollback works | Manual only | M0 sections 2, 8 | M0 |
-| X5 | HAT power is within limits | Manual only | M1A | M1A |
+| X5 | The Pi's power is within limits (M1A, to be rewritten for the converter) | Manual only | M1A | M1A |
 | X6 | Correct termination, bench and coach | Manual only | M1B jumper table, M2 section 3 | M1B, M2, M3 |
 | X7 | The two CAN channels never join two vehicle domains | Manual only | M1 bench rules | M1B, M3 |
 | X8 | The factory panel works without the gateway | Manual only | M0 emergency section | M0 to M5 |
