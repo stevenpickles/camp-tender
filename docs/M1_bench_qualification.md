@@ -323,8 +323,8 @@ udevadm info -q all -p /sys/class/net/can0
 
 - [ ] Find which terminal is which: unplug one, send from the Leaf, see which interface goes quiet. **Do not trust the silkscreen
       alone.**
-- [ ] `grep -rnE "TODO[(_]M1B" host scripts` lists every item to fill in. (The three-node test's TODO is not a file to fill
-      in and is not listed.) Put the SPI devices in `host/99-can-spi.rules`
+- [ ] `grep -rnE "TODO[(_]M1B" host scripts` lists every item to fill in. (The TODOs in this page's three-node test and
+      sign-off are not files to fill in and are not listed.) Put the SPI devices in `host/99-can-spi.rules`
       and install it as `/etc/udev/rules.d/99-can-spi.rules`. Reboot 5 times. The names never swap: ____ / 5
 - [ ] Overlay lines finally used: ____________________________
 
@@ -562,5 +562,8 @@ Setup: can1 normal. can0 listen-only, so it never ACKs. **Leaf unplugged from th
 | B8 recall | ☐ | | |
 | Three-node pytest | ☐ | | |
 
-M3 needs M1A and B1 to B7. M5 needs B8 as well. The three-node pytest does not hold up M3: B3 step 1 and B5 check by
-hand, with the Leaf on the Windows PC, that can0 receives what the Leaf sends. Run it when the kernel allows.
+M3 needs M1A and B1 to B7. M5 needs B8 as well. Proposed, not yet confirmed by the owner: the three-node pytest does not
+hold up M3, because the silence it guards is proved by B3 steps 2 to 4. What is then left unchecked: the pytest has the
+Leaf send 1000 frames, 11-bit and 29-bit, and compares each one received on can0. By hand, B3 step 1 only counts the
+Leaf's frames on can0, and B5 compares content and both ID types with can1, not the Leaf, as sender. TODO(M1B): the
+owner confirms this, or B3 step 1 gains a 29-bit content check. Run the pytest when the kernel allows.

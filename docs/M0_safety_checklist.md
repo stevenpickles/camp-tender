@@ -152,7 +152,7 @@ asyncio.run(main())'
       (On Debian 12, `busctl` cannot connect through the filter even when it works. Use the check above.)
 - [ ] Nobody is logged in on the Pi's own screen automatically: `systemctl cat getty@tty1 | grep -i autologin` prints
       nothing, and `systemctl is-active lightdm` does not print `active`. A paired Bluetooth keyboard could otherwise
-      type there. If it prints anything, run
+      type there. If either check fails, run
       `sudo raspi-config nonint do_boot_behaviour B1` (console, login required) and check again. Result: ____________
 - [ ] `sudo ss -xlp | grep '@'` prints nothing. The container can reach anything listed, so find out what each entry
       is before going on. Result: ____________
