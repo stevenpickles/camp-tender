@@ -62,13 +62,13 @@ without `--privileged`. The gateway is Python asyncio.
   systemd to start a root unit, and so turn listen-only off.
 - The cost: it cannot reset the link either. See the limitation under ADR-4.
 - The Pi has no RTC. Safety timing uses the monotonic clock only.
-- Phase 1 CAN: a Waveshare 2-CH CAN HAT (SKU 17912, two MCP2515 on SPI0, isolated). As far as the
-  wiki shows, it has no power input of its own and runs from the Pi's 5 V header. On the bench a 12 V
-  to 5 V converter feeds the Pi's USB-C. TODO(M1B): record the converter, its rating and its fuse
+- Phase 1 CAN: a Waveshare 2-CH CAN HAT (SKU 17912, two MCP2515 on SPI0, isolated). It has no power
+  input of its own and runs from the Pi's 5 V header (schematic). On the bench a 12 V to 5 V converter
+  of the owner's own design feeds the Pi's USB-C. TODO(M1B): record the converter, its rating and its fuse
   when M1A is rewritten for it.
   - **One supply only: the converter into USB-C. Nothing else feeds the Pi's 5 V pins.**
-  - Treat both CAN channels as sharing one isolated ground (assumed for this board, see the M1 bench
-    rules), so never connect electrically independent vehicle domains to the two ports.
+  - Both CAN channels share one isolated ground and supply (schematic), so never connect electrically
+    independent vehicle domains to the two ports.
   - 120 ohm jumpers on for the bench loopback, off before the HAT goes on the coach. See
     [M1](M1_bench_qualification.md).
 - Leave the blue USB 3.0 ports empty (2.4 GHz noise). Use Ethernet or 5 GHz Wi-Fi.
@@ -363,4 +363,5 @@ Which test proves which rule: [test_traceability.md](test_traceability.md).
 - [phurth/ha-onecontrol](https://github.com/phurth/ha-onecontrol) at v1.0.62
 - [john-k-mcdowell/My-Hughes-Power-Watchdog](https://github.com/john-k-mcdowell/My-Hughes-Power-Watchdog) at v0.14.0
 - [raspberrypi/linux](https://github.com/raspberrypi/linux), `drivers/net/can/spi/mcp251x.c`
-- [Waveshare 2-CH CAN HAT wiki](https://www.waveshare.com/wiki/2-CH_CAN_HAT)
+- [Waveshare 2-CH CAN HAT wiki](https://www.waveshare.com/wiki/2-CH_CAN_HAT) and
+  [schematic](https://files.waveshare.com/upload/1/15/2-CH-CAN-HAT-Schematic.pdf)

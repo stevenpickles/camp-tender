@@ -10,12 +10,12 @@ Date: ____________  Pi OS and kernel (`uname -a`): ____________  HAT revision: _
 ## Rules for the whole bench
 
 - **One supply only.** The 12 V to 5 V converter feeds the Pi's USB-C, and the HAT runs from the Pi's 5 V header.
-  **Nothing else may feed the 5 V pins.** As far as the wiki shows, the 2-CH CAN HAT has no power input of its own.
-- **One vehicle domain.** Treat the HAT's two CAN channels as sharing one isolated ground and supply (assumed, not shown
-  for this board: TODO(M1B), continuity between the two `G` terminals, power off). Never connect them to two
-  independent vehicle systems.
-- Set the HAT logic voltage jumper to **3.3 V** (Waveshare wiki). The 5 V position can damage the Pi. Check it before
-  every first power-up.
+  **Nothing else may feed the 5 V pins.** The 2-CH CAN HAT has no power input of its own (schematic). Its 9-pin breakout
+  header, P12, brings the Pi's 5 V out on pin 1: never feed 5 V in there.
+- **One vehicle domain.** The HAT's two CAN channels share one isolated ground and one isolated supply (schematic: `SGND`
+  and U6). Never connect them to two independent vehicle systems.
+- Set the HAT logic voltage jumper to **3.3 V** (Waveshare wiki). In the 5 V position the controllers run at 5 V and drive
+  5 V into the Pi's pins (schematic: P11), which can damage it. Check it before every first power-up.
 - Make every wiring and jumper change with power off. **The only exceptions are the steps in B1, B4, B7 and B8 that say
   to plug, unplug or short the CAN pair.** There the timing is the test. This is our own judgment, for this bench only:
   the pair carries signals and no supply, nothing on it can move, and the supply is current-limited and fused. Keep
@@ -27,19 +27,23 @@ What we know, and from where:
 
 | Fact | Source |
 | --- | --- |
-| Waveshare 2-CH CAN HAT, SKU 17912 (no plus) | The order's ASIN, which third-party listings give as SKU 17912; no HAT ID EEPROM found; both controllers on SPI0 with interrupts 23 and 25. Not the HAT+ (SKU 27338) this page first assumed, which can be rewired to SPI0. TODO(M1B): copy the name on the silkscreen into "HAT revision" above |
-| 5 V from the Pi's header; MCP2515; SN65HVD230 or SI65HVD230; isolated | Waveshare wiki ("Operating voltage: 5V"). That it has no other power input is our reading of the wiki: check the board in the same TODO |
-| 16 MHz oscillator | Waveshare wiki's config lines. Read the crystal in B1 |
-| SPI0: CAN_0 on CE0 (`spi0.0`), interrupt GPIO 23; CAN_1 on CE1 (`spi0.1`), GPIO 25 | Waveshare wiki. Both controllers found there on the bench Pi, 2026-12-26. Which terminal is which: B1 |
+| Waveshare 2-CH CAN HAT, SKU 17912, not the HAT+ | The owner, 2026-12-26. Agrees with the absent HAT ID EEPROM and with SPI0, interrupts 23 and 25 |
+| 5 V from the Pi's header only; two MCP2515; SN65HVD230 or SI65HVD230; isolated | Schematic |
+| Two 16 MHz crystals, Y1 and Y2 | Schematic. The marking on the board has not been read: B1 |
+| CAN0 is on CE0 (`spi0.0`), CAN1 on CE1 (`spi0.1`) | Schematic. Both controllers found there on the bench Pi, 2026-12-26. Not yet tested at the terminals: B1 |
+| Interrupts GPIO 23 (CAN0) and 25 (CAN1) | Schematic; the 0-ohm resistors are in the default positions (the owner, 2026-12-26) |
+
+The schematic is [Waveshare's](https://files.waveshare.com/upload/1/15/2-CH-CAN-HAT-Schematic.pdf), read 2026-12-26. It
+carries no revision, so a board can differ from it.
 
 ---
 
 # M1A: Power
 
-**Do not carry out A1 to A6 on the 2-CH CAN HAT. Never put supply voltage on any HAT terminal: its only terminals are
-CAN_H, CAN_L and G.** M1A was written for the 2-CH CAN HAT+, whose own regulator feeds the Pi from 7 to 36 V. The bench
+**Do not carry out A1 to A6 on the 2-CH CAN HAT. Never put supply voltage on any HAT terminal or header: its screw
+terminals are only CAN_H, CAN_L and G.** M1A was written for the 2-CH CAN HAT+, whose own regulator feeds the Pi from 7 to 36 V. The bench
 has the 2-CH CAN HAT, which a 12 V to 5 V converter feeds through the Pi's USB-C. TODO(M1B): rewrite M1A, and
-`scripts/bench_power_check.sh`, for that converter (its make and rating are needed). Until then M1A cannot pass, and
+`scripts/bench_power_check.sh`, for that converter, which the owner designed (its ratings are needed). Until then M1A cannot pass, and
 M3 waits for it. The steps below are kept only as the starting point for that rewrite.
 
 Equipment: bench supply with current limit, inline ATC fuse holder with a **3 to 5 A** fuse, multimeter, HAT, Pi.

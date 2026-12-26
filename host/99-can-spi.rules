@@ -1,15 +1,15 @@
 # Keep the interface names tied to the HAT's connectors, whatever order the two
 # controllers are probed in. Install as /etc/udev/rules.d/99-can-spi.rules.
 #
-# Waveshare 2-CH CAN HAT (SKU 17912) with host/config_txt_snippet.txt. The wiki
-# puts the connector labelled CAN_0 on chip select CE0, which is spi0.0, and CAN_1
-# on CE1, spi0.1. The kernel found both controllers there on the bench Pi on
+# Waveshare 2-CH CAN HAT (SKU 17912) with host/config_txt_snippet.txt. The
+# schematic and the wiki put connector CAN0 on chip select CE0, which is spi0.0,
+# and CAN1 on CE1, spi0.1. The kernel found both controllers there on the bench Pi on
 # 2026-12-26, but names them in probe order: with the overlay lines the other way
 # round from host/config_txt_snippet.txt, spi0.1 became can0 on every boot.
 #
-# UNVERIFIED_UNTIL_M1B: which connector is which is the wiki's word, not a test.
-# TODO(M1B): send from the Kvaser into the connector labelled CAN_0 and check that
-# can0 receives. Until then, nothing on can0 counts as the CAN_0 connector.
+# UNVERIFIED_UNTIL_M1B: which connector is which comes from the schematic, not a test.
+# TODO(M1B): send from the Kvaser into the connector labelled CAN0 and check that
+# can0 receives. Until then, nothing on can0 counts as the CAN0 connector.
 #
 # After installing or changing this file:
 #   sudo udevadm control --reload && sudo reboot
