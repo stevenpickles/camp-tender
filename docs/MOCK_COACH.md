@@ -24,7 +24,7 @@ added to `mock_coach/ha.py`.
 - The virtual bus is made inside a private network namespace. The host's `can0` does not exist there. (Checked on the
   bench Pi, 2026-12-26.)
 - Before sending, the mock asks the kernel what the interface is, and refuses anything but `vcan`.
-- The mock's gateway may send, but only on a `vcan` interface: the gateway's own code refuses anything else.
+- The mock's gateway may send, but only on a `vcan` interface. It checks that itself, and the gateway's own code does too.
 - The real gateway knows nothing about the mock and still cannot send at all.
 - It publishes on `127.0.0.1` only. It can run beside the real stack.
 

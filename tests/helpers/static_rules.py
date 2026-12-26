@@ -144,6 +144,31 @@ def subscriptions(name: str, source: str) -> list[str]:
     return found
 
 
+def mock_gateway_problems(source: str) -> list[str]:
+    """The mock's gateway may only swap parts in. The path between them stays the real one."""
+    found = bus_sends("mock", source) + unredeemed_sends(source)
+    tree = ast.parse(source)
+    openers = can_openers("mock", source)
+    calls = [ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    if openers or calls.count("SocketCanBus") != 1:
+        found.append(f"opens a bus itself: {openers}")
+    allowed = {
+        "MockLightEncoder": {"encode"},
+        "MockGateway": {"__init__", "_make_inventory", "_make_can", "_open_bus"},
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            methods = {f.name for f in node.body if isinstance(f, ast.FunctionDef)}
+            extra = methods - allowed.get(node.name, set())
+            if (
+                node.name not in allowed
+                or extra
+                or len(methods) != len(node.body) - (ast.get_docstring(node) is not None)
+            ):
+                found.append(f"class {node.name} has more than parts: {sorted(extra)}")
+    return found
+
+
 def ha_driver_problems(source: str) -> list[str]:
     """Home Assistant's driver reads one fixed topic and has no way to publish."""
     calls = [(node, attr) for node, _, attr in _calls(ast.parse(source))]
@@ -353,7 +378,6 @@ MOCK_ENVIRONMENT = {
     "MOCK_BROKER": "broker",
     "MOCK_CAN": "vcan0",
     "CAMP_TENDER_CAN_INTERFACE": "vcan0",
-    "CAMP_TENDER_CAN_LISTEN_ONLY": "true",
     "CAMP_TENDER_MQTT_HOST": "broker",
     "CAMP_TENDER_GX_HOST": "broker",
 }
@@ -363,9 +387,9 @@ MOCK_VARIABLES = {"${MOCK_SPEED:-60}", "${TZ:-Etc/UTC}"}
 def mock_compose_problems(text: str) -> list[str]:
     """The mock stack must not be able to reach the real one, whatever its code does.
 
-    Its pretend nodes send on a CAN bus. Sharing no namespace with the host is what makes
-    that bus certain not to be can0. This lists what may be there and refuses the rest, so
-    a Compose feature nobody thought of fails too.
+    Its pretend nodes send on a CAN bus, and so does its gateway. Sharing no namespace with
+    the host is what makes that bus certain not to be can0. This lists what may be
+    there and refuses the rest, so a Compose feature nobody thought of fails too.
     """
     document: dict[str, Any] = yaml.safe_load(text)
     found = [

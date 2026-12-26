@@ -26,7 +26,7 @@ Notable changes to camp-tender. The format follows
 - The mock coach's lights can be switched, through the real command path and on
   its virtual bus only.
 - A mock coach (`mock_coach/`, `docs/MOCK_COACH.md`): the gateway and Home
-  Assistant against pretend OneControl, Victron and Watchdog equipment, with ten
+  Assistant against pretend OneControl, Victron and Watchdog equipment, with
   scenarios such as lost shore power or a frozen reading. It has its own Compose
   project and a private virtual CAN bus, so it cannot reach `can0`.
 

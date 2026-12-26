@@ -13,7 +13,8 @@ import pytest
 from camp_tender import main
 from camp_tender.config import Settings
 from camp_tender.drivers import ids_can
-from camp_tender.drivers.ids_can import CanState, LinkInfo, TransmitBlockedError
+from camp_tender.drivers.ids_can import CanState, LinkInfo, ListenOnlyError, TransmitBlockedError
+from camp_tender.gatekeeper import AuthorizedCommand
 from camp_tender.models import CommandAction, DeviceClass
 from camp_tender.protocol.ids_can_codec import (
     CanFrame,
@@ -24,11 +25,13 @@ from camp_tender.protocol.ids_can_codec import (
 from mock_coach import can_nodes, gateway
 from mock_coach.__main__ import obey
 from mock_coach.model import LIGHTS, Coach, Scenario
+from tests.helpers import static_rules as rules
 from tests.helpers.fakes import FakeBus, until
 from tests.integration.test_main import TOKEN, running
 from tests.integration.test_main import settings as real_settings
 
 LIGHT = "light.interior"
+SOURCE = Path(gateway.__file__).read_text(encoding="utf-8")
 
 
 class Bench:
@@ -38,6 +41,7 @@ class Bench:
         self.bus = FakeBus()
         self.coach = Coach(speed=1.0, seed=1)
         monkeypatch.setattr(gateway, "SocketCanBus", self._open)
+        monkeypatch.setattr(gateway, "require_virtual", lambda _: None)
         self.gateway = gateway.MockGateway(real_settings(tmp_path), ())
         assert self.gateway.can is not None
         self.gateway.can._settle_s = 0.0  # tested with a fake clock in test_ids_can_driver.py
@@ -115,19 +119,8 @@ async def test_nothing_but_the_two_lights_can_be_named(
     assert bench.bus.sent == []
 
 
-@pytest.mark.parametrize("kind", ["can", None, "vxcan"])
-def test_it_refuses_a_real_interface(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str | None
-) -> None:
-    """The one thing that must never depend on how the mock is started."""
-
-    class Opened:
-        def __init__(self, channel: str) -> None: ...
-        def shutdown(self) -> None: ...
-        def send(self, *_: Any, **__: Any) -> None:
-            pytest.fail("sent on a real interface")
-
-    link = LinkInfo(
+def link(kind: str | None) -> LinkInfo:
+    return LinkInfo(
         kind=kind,
         up=True,
         listen_only=False,
@@ -135,12 +128,57 @@ def test_it_refuses_a_real_interface(
         restart_ms=0,
         state=CanState.ACTIVE,
     )
-    monkeypatch.setattr(ids_can, "read_link", lambda _: link)
-    monkeypatch.setattr("can.interfaces.socketcan.SocketcanBus", Opened)
+
+
+@pytest.mark.parametrize("info", [link("can"), link(None), link("vxcan"), None])
+def test_it_refuses_a_real_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info: LinkInfo | None
+) -> None:
+    """The mock's own lock, with the gateway's taken away, as M5 may do one day."""
+
+    def opened(interface: str, *, listen_only: bool) -> FakeBus:
+        pytest.fail(f"opened {interface} for sending")
+
+    monkeypatch.setattr(gateway, "SocketCanBus", opened)
+    monkeypatch.setattr(can_nodes.require_virtual, "__defaults__", (lambda _: info,))
     made = gateway.MockGateway(real_settings(tmp_path), ())
-    assert made.can is not None
+    with pytest.raises(can_nodes.NotAMockBusError):
+        made._open_bus()
+
+
+def test_the_gateways_own_block_holds_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other lock, without the mock's."""
+
+    class Opened:
+        def __init__(self, channel: str) -> None: ...
+        def shutdown(self) -> None: ...
+
+    monkeypatch.setattr(ids_can, "read_link", lambda _: link("can"))
+    monkeypatch.setattr("can.interfaces.socketcan.SocketcanBus", Opened)
     with pytest.raises(TransmitBlockedError):
-        made.can._bus_factory()
+        ids_can.SocketCanBus("can0", listen_only=False)
+
+
+def test_the_mock_gateway_only_swaps_parts_in() -> None:
+    assert rules.mock_gateway_problems(SOURCE) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("        require_virtual(interface)\n", "        self._raw().send(interface)\n"),
+        (
+            "    def _make_inventory(",
+            "    def _on_sample(self) -> None: ...\n\n    def _make_inventory(",
+        ),
+        ("class MockGateway(", "class Driver(IdsCanDriver):\n    pass\n\n\nclass MockGateway("),
+        ("return SocketCanBus(interface, listen_only=False)", "return can.Bus(interface)"),
+        ("    def _make_inventory(", "    execute = None\n\n    def _make_inventory("),
+    ],
+)
+def test_a_mock_gateway_with_its_own_path_is_detected(old: str, new: str) -> None:
+    assert old in SOURCE, "the file changed: update this sample"
+    assert rules.mock_gateway_problems(SOURCE.replace(old, new, 1))
 
 
 def test_it_takes_no_allowlist_from_outside(tmp_path: Path) -> None:
@@ -165,6 +203,7 @@ async def test_the_real_gateway_offers_a_listed_light_but_cannot_switch_it(
     real = main.Gateway(real_settings(tmp_path), gateway.ALLOWLIST)
     assert real.can is not None
     assert isinstance(real.can._encoder, UnverifiedEncoder)
+    assert real.can._listen_only is True
     async with running(real) as client:
         client.headers["Authorization"] = f"Bearer {TOKEN}"
         await until(lambda: not real.gatekeeper.inhibited)
@@ -172,6 +211,9 @@ async def test_the_real_gateway_offers_a_listed_light_but_cannot_switch_it(
         assert set(snapshot["controls"]) == {"light.interior", "light.awning"}
         assert snapshot["commands_available"] is False
         assert (await send(client, LIGHT, "turn_on")).status_code == 503
+        # Each layer by itself, so that one cannot hide the loss of another.
+        with pytest.raises(ListenOnlyError):
+            await real.can.execute(AuthorizedCommand.__new__(AuthorizedCommand))
     assert modes == [True]
     assert "send" not in bus.log
 
@@ -243,6 +285,19 @@ def test_a_command_that_reaches_a_motor_is_shouted_about(
     with caplog.at_level(logging.ERROR):
         obey(Coach(), 0x00020001 | slide << 8, True, b"")
     assert "DANGER" in caplog.text
+
+
+def test_a_motor_at_the_lights_address_is_shouted_about_too(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Else a gatekeeper that let this through would look like a light switching on."""
+    coach = Coach()
+    coach.scenario = Scenario.CAN_ADDRESS_SWAP
+    address = can_nodes.NODES[can_nodes.SWAPPED_LIGHT].address
+    with caplog.at_level(logging.ERROR):
+        obey(coach, 0x00020001 | address << 8, True, b"")
+    assert "DANGER" in caplog.text
+    assert coach.light(can_nodes.SWAPPED_LIGHT) is False
 
 
 # --- the lights themselves ---
