@@ -37,6 +37,14 @@ def test_the_happy_path_works(rig: Rig) -> None:
     assert rig.gate.redeem(command).address == 0x40
 
 
+def test_only_enabled_entries_are_offered_with_their_own_actions() -> None:
+    off = [CommandAction.TURN_OFF]
+    gate = Rig(
+        [entry(name="light.a", actions=off), entry(name="light.b", enabled=False)], nodes=[]
+    ).gate
+    assert gate.controls == {"light.a": (CommandAction.TURN_OFF,)}
+
+
 # --- things that change between authorize and the frame ---
 
 
