@@ -21,6 +21,10 @@ Notable changes to camp-tender. The format follows
   each source.
 - The "Shore power data stale" warning also needs a value to have changed within
   10 s, because a stalled Watchdog integration repeats its last values.
+- The API tells clients what they may offer to control and whether anything can
+  send. On the real gateway that is nothing.
+- The mock coach's lights can be switched, through the real command path and on
+  its virtual bus only.
 - A mock coach (`mock_coach/`, `docs/MOCK_COACH.md`): the gateway and Home
   Assistant against pretend OneControl, Victron and Watchdog equipment, with ten
   scenarios such as lost shore power or a frozen reading. It has its own Compose
