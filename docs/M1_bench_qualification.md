@@ -562,8 +562,10 @@ Setup: can1 normal. can0 listen-only, so it never ACKs. **Leaf unplugged from th
 | B8 recall | ☐ | | |
 | Three-node pytest | ☐ | | |
 
-M3 needs M1A and B1 to B7. M5 needs B8 as well. Proposed, not yet confirmed by the owner: the three-node pytest does not
-hold up M3, because the silence it guards is proved by B3 steps 2 to 4. What is then left unchecked: the pytest has the
-Leaf send 1000 frames, 11-bit and 29-bit, and compares each one received on can0. By hand, B3 step 1 only counts the
-Leaf's frames on can0, and B5 compares content and both ID types with can1, not the Leaf, as sender. TODO(M1B): the
-owner confirms this, or B3 step 1 gains a 29-bit content check. Run the pytest when the kernel allows.
+M3 needs M1A and B1 to B7. M5 needs B8 as well.
+
+Proposed, not yet confirmed by the owner: the three-node pytest does not hold up M3, because the silence that matters
+for M3 is proved by B3 steps 2 to 4. What is then left unchecked: the pytest has the Leaf send 1000 frames, 11-bit and
+29-bit, and compares each one received on can0. By hand, B3 step 1 only counts the Leaf's frames on can0, and B5
+compares content and both ID types with can1, not the Leaf, as sender. TODO(M1B): the owner confirms this, or B3 step 1
+gains a 29-bit content check. Run the pytest when the kernel allows.
