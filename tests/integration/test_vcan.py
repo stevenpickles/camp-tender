@@ -16,6 +16,7 @@ from pathlib import Path
 import can
 import pytest
 from camp_tender import cli
+from camp_tender.config import Settings
 from camp_tender.drivers.ids_can import (
     CanLinkError,
     IdsCanDriver,
@@ -34,6 +35,7 @@ from camp_tender.protocol.ids_can_codec import (
 )
 
 from mock_coach import can_nodes
+from mock_coach.gateway import MockGateway
 from mock_coach.model import Scenario
 from tests.helpers.fakes import announce, directed, until
 from tests.helpers.gate import entry, request_for
@@ -258,3 +260,36 @@ def test_the_pretend_coach_is_understood_over_a_real_socket(vcan0: str) -> None:
         bus.shutdown()
         pretend.shutdown()
     assert {n.address for n in inventory.nodes} == {n.address for n in can_nodes.NODES.values()}
+
+
+async def test_the_mock_gateway_switches_a_pretend_light_over_a_real_socket(
+    vcan0: str, peer: Peer, tmp_path: Path
+) -> None:
+    settings = Settings.from_env(
+        {
+            "CAMP_TENDER_API_TOKEN": "k7Qm2vXz9LrT4wBn8sYc1dFg",
+            "CAMP_TENDER_CAN_ENABLED": "true",
+            "CAMP_TENDER_CAN_INTERFACE": vcan0,
+            "CAMP_TENDER_CAN_LOCK_PATH": str(tmp_path / "lock"),
+        }
+    )
+    made = MockGateway(settings, ())
+    assert made.can is not None
+    made.can._settle_s = 0.0
+    task = asyncio.create_task(made.can.run())
+    try:
+        await until(lambda: made.can is not None and made.can.can_transmit)
+        for can_id, data in can_nodes.announcements(Scenario.NORMAL):
+            peer.say(CanFrame(can_id, False, data, 0.0))
+        await until(lambda: len(made.inventory.nodes) == len(can_nodes.NODES))
+        gate = made.gatekeeper
+        await made.can.execute(gate.authorize(request_for(gate, name="light.interior")))
+        (heard,) = peer.heard()
+        target = can_nodes.command_target(
+            heard.arbitration_id, heard.is_extended_id, bytes(heard.data)
+        )
+        assert target == ("interior_lights", True)
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task

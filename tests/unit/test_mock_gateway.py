@@ -1,0 +1,271 @@
+"""Switching the pretend lights, through the real gateway code, and nothing else."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import pytest
+from camp_tender import main
+from camp_tender.config import Settings
+from camp_tender.drivers import ids_can
+from camp_tender.drivers.ids_can import CanState, LinkInfo, TransmitBlockedError
+from camp_tender.models import CommandAction, DeviceClass
+from camp_tender.protocol.ids_can_codec import (
+    CanFrame,
+    UnverifiedEncoder,
+    assert_transmittable,
+)
+
+from mock_coach import can_nodes, gateway
+from mock_coach.__main__ import obey
+from mock_coach.model import LIGHTS, Coach, Scenario
+from tests.helpers.fakes import FakeBus, until
+from tests.integration.test_main import TOKEN, running
+from tests.integration.test_main import settings as real_settings
+
+LIGHT = "light.interior"
+
+
+class Bench:
+    """The mock's gateway and the pretend coach, joined by a bus that remembers."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.bus = FakeBus()
+        self.coach = Coach(speed=1.0, seed=1)
+        monkeypatch.setattr(gateway, "SocketCanBus", self._open)
+        self.gateway = gateway.MockGateway(real_settings(tmp_path), ())
+        assert self.gateway.can is not None
+        self.gateway.can._settle_s = 0.0  # tested with a fake clock in test_ids_can_driver.py
+
+    def _open(self, interface: str, *, listen_only: bool) -> FakeBus:
+        assert listen_only is False
+        return self.bus
+
+    async def announce(self, scenario: Scenario = Scenario.NORMAL) -> None:
+        frames = can_nodes.announcements(scenario)
+        for can_id, data in frames:
+            now = self.gateway.inventory._clock()
+            self.bus.incoming.put(CanFrame(can_id, False, data, now))
+        await until(lambda: len(self.gateway.inventory.nodes) == len(frames))
+
+    def deliver(self) -> None:
+        """The pretend coach hears what was sent."""
+        while self.bus.sent:
+            frame = self.bus.sent.pop(0)
+            obey(self.coach, frame.arbitration_id, frame.is_extended, frame.data)
+
+
+@pytest.fixture
+def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
+    return Bench(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+async def client(bench: Bench) -> AsyncIterator[httpx.AsyncClient]:
+    async with running(bench.gateway) as opened:
+        opened.headers["Authorization"] = f"Bearer {TOKEN}"
+        await until(lambda: not bench.gateway.gatekeeper.inhibited)
+        yield opened
+
+
+async def send(client: httpx.AsyncClient, name: str, action: str) -> httpx.Response:
+    ticket = (await client.post("/api/v1/command-tickets")).json()
+    ticket.pop("expires_in_ms")
+    body = {"request_id": str(uuid4()), "logical_device_id": name, "action": action}
+    return await client.post("/api/v1/commands", json=ticket | body)
+
+
+async def test_a_light_switches_on_and_off(bench: Bench, client: httpx.AsyncClient) -> None:
+    await bench.announce()
+    assert bench.coach.light("interior_lights") is False
+    for action, on in (("turn_on", True), ("turn_off", False)):
+        response = await send(client, LIGHT, action)
+        assert response.status_code == 202, response.text
+        assert len(bench.bus.sent) == 1
+        bench.deliver()
+        assert bench.coach.light("interior_lights") is on
+        assert bench.coach.light("awning_light") is False
+
+
+async def test_a_motor_at_the_lights_address_stops_the_command(
+    bench: Bench, client: httpx.AsyncClient
+) -> None:
+    await bench.announce(Scenario.CAN_ADDRESS_SWAP)
+    response = await send(client, LIGHT, "turn_on")
+    assert (response.status_code, response.json()["reason"]) == (409, "node_ambiguous")
+    assert bench.bus.sent == []
+
+
+async def test_nothing_but_the_two_lights_can_be_named(
+    bench: Bench, client: httpx.AsyncClient
+) -> None:
+    await bench.announce()
+    snapshot = (await client.get("/api/v1/snapshot")).json()
+    assert snapshot["commands_available"] is True
+    both = {"actions": ["turn_on", "turn_off"]}
+    assert snapshot["controls"] == {"light.interior": both, "light.awning": both}
+    for name in ("position.slide", "position.awning", "onecontrol.generator.state", "water.pump"):
+        response = await send(client, name, "turn_on")
+        assert (response.status_code, response.json()["reason"]) == (403, "not_allowlisted")
+    assert bench.bus.sent == []
+
+
+@pytest.mark.parametrize("kind", ["can", None, "vxcan"])
+def test_it_refuses_a_real_interface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str | None
+) -> None:
+    """The one thing that must never depend on how the mock is started."""
+
+    class Opened:
+        def __init__(self, channel: str) -> None: ...
+        def shutdown(self) -> None: ...
+        def send(self, *_: Any, **__: Any) -> None:
+            pytest.fail("sent on a real interface")
+
+    link = LinkInfo(
+        kind=kind,
+        up=True,
+        listen_only=False,
+        bitrate=250_000,
+        restart_ms=0,
+        state=CanState.ACTIVE,
+    )
+    monkeypatch.setattr(ids_can, "read_link", lambda _: link)
+    monkeypatch.setattr("can.interfaces.socketcan.SocketcanBus", Opened)
+    made = gateway.MockGateway(real_settings(tmp_path), ())
+    assert made.can is not None
+    with pytest.raises(TransmitBlockedError):
+        made.can._bus_factory()
+
+
+def test_it_takes_no_allowlist_from_outside(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="its own allowlist"):
+        gateway.MockGateway(real_settings(tmp_path), gateway.ALLOWLIST)
+
+
+# --- the real gateway stays as it was ---
+
+
+async def test_the_real_gateway_offers_a_listed_light_but_cannot_switch_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bus = FakeBus()
+    modes = []
+
+    def open_bus(interface: str, *, listen_only: bool) -> FakeBus:
+        modes.append(listen_only)
+        return bus
+
+    monkeypatch.setattr(main, "SocketCanBus", open_bus)
+    real = main.Gateway(real_settings(tmp_path), gateway.ALLOWLIST)
+    assert real.can is not None
+    assert isinstance(real.can._encoder, UnverifiedEncoder)
+    async with running(real) as client:
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        await until(lambda: not real.gatekeeper.inhibited)
+        snapshot = (await client.get("/api/v1/snapshot")).json()
+        assert set(snapshot["controls"]) == {"light.interior", "light.awning"}
+        assert snapshot["commands_available"] is False
+        assert (await send(client, LIGHT, "turn_on")).status_code == 503
+    assert modes == [True]
+    assert "send" not in bus.log
+
+
+def test_the_real_program_builds_the_real_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    built: list[Callable[..., Any]] = []
+
+    async def pretend_main(settings: Settings, allowlist: Any, build: Callable[..., Any]) -> None:
+        built.append(build)
+
+    monkeypatch.setenv("CAMP_TENDER_API_TOKEN", TOKEN)
+    monkeypatch.setattr(main, "_main", pretend_main)
+    main.run()
+    main.run(gateway.MockGateway)
+    assert built == [main.Gateway, gateway.MockGateway]
+
+
+# --- the frames ---
+
+
+@pytest.mark.parametrize("action", [CommandAction.TURN_ON, CommandAction.TURN_OFF])
+@pytest.mark.parametrize("name", list(can_nodes.NODES))
+def test_the_encoder_and_the_pretend_nodes_agree(action: CommandAction, name: str) -> None:
+    """Every address, a motor's too: only the gatekeeper tells them apart, never the frame."""
+    node = can_nodes.NODES[name]
+    inventory = gateway.NodeInventory(device_classes=gateway.DEVICE_CLASSES)
+    can_id, data = can_nodes.announcement(node)
+    inventory.observe(CanFrame(can_id, False, data, inventory._clock()))
+    frame = gateway.MockLightEncoder().encode(inventory.nodes[0], action, None)
+    assert_transmittable(frame)
+    heard = can_nodes.command_target(frame.arbitration_id, frame.is_extended, frame.data)
+    assert heard == (name, action is CommandAction.TURN_ON)
+
+
+def test_the_encoder_refuses_what_a_relay_cannot_do() -> None:
+    node: Any = None
+    with pytest.raises(ValueError, match="set_brightness"):
+        gateway.MockLightEncoder().encode(node, CommandAction.SET_BRIGHTNESS, 50)
+
+
+def test_only_the_mock_knows_the_light_type() -> None:
+    can_id, data = can_nodes.announcement(can_nodes.NODES["interior_lights"])
+    seen = {}
+    for name, classes in (("real", None), ("mock", gateway.DEVICE_CLASSES)):
+        inventory = gateway.NodeInventory(device_classes=classes)
+        inventory.observe(CanFrame(can_id, False, data, inventory._clock()))
+        seen[name] = inventory.nodes[0].identity.device_class
+    assert seen == {"real": DeviceClass.UNKNOWN, "mock": DeviceClass.LATCHING_RELAY}
+
+
+@pytest.mark.parametrize(
+    ("can_id", "extended", "data"),
+    [
+        (0x259, False, b""),
+        (0x00025902, True, b""),  # message data 2 would be REVERSE on a motor
+        (0x00025901, True, b"\x01"),
+        (0x0002EE01, True, b""),
+        (0x00005901, True, b""),
+    ],
+)
+def test_other_frames_switch_nothing(can_id: int, extended: bool, data: bytes) -> None:
+    assert can_nodes.command_target(can_id, extended, data) is None
+
+
+def test_a_command_that_reaches_a_motor_is_shouted_about(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    slide = can_nodes.NODES["slide"].address
+    with caplog.at_level(logging.ERROR):
+        obey(Coach(), 0x00020001 | slide << 8, True, b"")
+    assert "DANGER" in caplog.text
+
+
+# --- the lights themselves ---
+
+
+def test_a_switched_light_stays_so_until_the_next_dusk() -> None:
+    coach = Coach(speed=3600.0, seed=1)
+    coach.switch("awning_light", True)
+    assert [coach.light(name) for name in LIGHTS] == [False, True]
+    coach.step(8.0)  # 17:00
+    assert coach.light("awning_light")
+    coach.switch("interior_lights", False)
+    coach.step(1.5)  # 18:30
+    assert all(coach.light(name) for name in LIGHTS)
+
+
+def test_a_stuck_light_ignores_commands() -> None:
+    coach = Coach()
+    coach.scenario = Scenario.LIGHT_STUCK
+    coach.switch("interior_lights", True)
+    assert coach.light("interior_lights") is False
+
+
+def test_only_lights_can_be_switched() -> None:
+    with pytest.raises(ValueError, match="slide is not a light"):
+        Coach().switch("slide", True)

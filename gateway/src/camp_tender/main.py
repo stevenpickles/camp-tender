@@ -62,22 +62,12 @@ class Gateway:
     def __init__(self, settings: Settings, allowlist: tuple[AllowlistEntry, ...]) -> None:
         self._settings = settings
         self.store = StateStore()
-        self.inventory = NodeInventory()
+        self.inventory = self._make_inventory()
         self.gatekeeper = Gatekeeper(allowlist=allowlist, inventory=self.inventory)
 
         self.can: IdsCanDriver | None = None
         if settings.can_enabled:
-            self.can = IdsCanDriver(
-                bus_factory=lambda: SocketCanBus(
-                    settings.can_interface, listen_only=settings.can_listen_only
-                ),
-                inventory=self.inventory,
-                gatekeeper=self.gatekeeper,
-                sink=self._on_sample,
-                on_link=self._on_link,
-                lock_path=settings.can_lock_path,
-                listen_only=settings.can_listen_only,
-            )
+            self.can = self._make_can()
 
         self.gx: VictronGxDriver | None = None
         entities: list[TelemetryEntity] = []
@@ -147,6 +137,24 @@ class Gateway:
             gatekeeper=self.gatekeeper,
             command_driver=self.can,
             token=settings.api_token.get_secret_value(),
+        )
+
+    def _make_inventory(self) -> NodeInventory:
+        return NodeInventory()
+
+    def _make_can(self) -> IdsCanDriver:
+        """Listen-only, whatever ``settings`` says: it cannot say anything else."""
+        settings = self._settings
+        return IdsCanDriver(
+            bus_factory=lambda: SocketCanBus(
+                settings.can_interface, listen_only=settings.can_listen_only
+            ),
+            inventory=self.inventory,
+            gatekeeper=self.gatekeeper,
+            sink=self._on_sample,
+            on_link=self._on_link,
+            lock_path=settings.can_lock_path,
+            listen_only=settings.can_listen_only,
         )
 
     async def run(self, sock: socket.socket, stop: asyncio.Event) -> None:
@@ -266,8 +274,12 @@ def _listen(host: str, port: int) -> socket.socket:
     return socket.create_server((host, port), family=family)
 
 
-async def _main(settings: Settings, allowlist: tuple[AllowlistEntry, ...]) -> None:
-    gateway = Gateway(settings, allowlist)
+async def _main(
+    settings: Settings,
+    allowlist: tuple[AllowlistEntry, ...],
+    build: Callable[[Settings, tuple[AllowlistEntry, ...]], Gateway],
+) -> None:
+    gateway = build(settings, allowlist)
     stop = asyncio.Event()
     _stop_on_signals(stop)
     # Bind first: a port in use must fail before any driver starts.
@@ -275,7 +287,10 @@ async def _main(settings: Settings, allowlist: tuple[AllowlistEntry, ...]) -> No
         await gateway.run(sock, stop)
 
 
-def run() -> None:
+def run(
+    build: Callable[[Settings, tuple[AllowlistEntry, ...]], Gateway] | None = None,
+) -> None:
+    """``build`` is for the mock coach, which runs a gateway of its own kind."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
@@ -283,7 +298,9 @@ def run() -> None:
         settings = Settings.from_env()
         allowlist = load_allowlist(settings.allowlist_path)
         # aiomqtt needs a selector loop, which is not the default on Windows.
-        asyncio.run(_main(settings, allowlist), loop_factory=asyncio.SelectorEventLoop)
+        asyncio.run(
+            _main(settings, allowlist, build or Gateway), loop_factory=asyncio.SelectorEventLoop
+        )
     except (ConfigError, OSError) as exc:
         logger.error("cannot start: %s", exc)
         sys.exit(1)

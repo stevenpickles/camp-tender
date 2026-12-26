@@ -1,12 +1,16 @@
 """Pretend OneControl nodes on a virtual CAN bus.
 
-They only announce themselves (DEVICE_ID), because that is all the gateway decodes. The
-frame layout is from the same upstream notes as the gateway's codec, taken on a Grand
-Design coach. # VERIFY_FROM_M3_CAPTURE
+They announce themselves (DEVICE_ID), because that is all the gateway decodes, and the
+lights obey a relay command. Both frame layouts are from the same upstream notes as the
+gateway's codec, taken on a Grand Design coach. # VERIFY_FROM_M3_CAPTURE
+
+Real devices demand a login exchange before they obey (upstream). These do not, so a
+command that works here says nothing about the coach. TODO(M5)
 
 TODO(M3): replace these with frames replayed from a capture of this coach. The addresses,
 product IDs and function names are made up. The types a G3250 uses for its lights are not
-known, so the lights here have a type the gateway must report as unknown.
+known, so the lights here have a made-up type. The real gateway must report it as unknown;
+only the mock's own gateway (mock_coach/gateway.py) is told what it means.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ from camp_tender.drivers.ids_can import LinkInfo, read_link
 from mock_coach.model import Scenario
 
 MADE_UP_PRODUCT = 0xFF00
-UNKNOWN_TYPE = 0xF0
+LIGHT_TYPE = 0xF0
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,8 +43,8 @@ NODES = {
     "slide": Node(0x56, 33, 0xFF06),
     "awning": Node(0x57, 33, 0xFF07),
     "leveler": Node(0x58, 40, 0xFF08),
-    "interior_lights": Node(0x59, UNKNOWN_TYPE, 0xFF09),
-    "awning_light": Node(0x5A, UNKNOWN_TYPE, 0xFF0A),
+    "interior_lights": Node(0x59, LIGHT_TYPE, 0xFF09),
+    "awning_light": Node(0x5A, LIGHT_TYPE, 0xFF0A),
 }
 
 
@@ -68,6 +72,21 @@ def announcements(scenario: Scenario) -> list[tuple[int, bytes]]:
         light, motor = NODES["interior_lights"], NODES["slide"]
         frames.append(announcement(Node(light.address, motor.device_type, motor.function)))
     return frames
+
+
+def command_target(can_id: int, extended: bool, data: bytes) -> tuple[str, bool] | None:
+    """Which pretend node a relay command is for, and whether it says on. Else None.
+
+    Written from the notes and not with the gateway's codec, so that the two check each other.
+    """
+    if not extended or data:
+        return None
+    message_type = 0x80 | (can_id >> 24 & 0x1C) | (can_id >> 16 & 0x03)
+    target, message_data = can_id >> 8 & 0xFF, can_id & 0xFF
+    if message_type != 130 or message_data not in (0, 1):
+        return None
+    name = next((name for name, node in NODES.items() if node.address == target), None)
+    return None if name is None else (name, message_data == 1)
 
 
 def open_mock_bus(

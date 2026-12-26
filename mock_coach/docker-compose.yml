@@ -62,6 +62,10 @@ services:
     pull_policy: build
     network_mode: service:can-bus
     restart: unless-stopped
+    # The mock's own gateway: the real code, but it may switch the pretend lights.
+    entrypoint: [python, -m, mock_coach.gateway]
+    working_dir: /mock
+    volumes: ["./:/mock/mock_coach:ro"]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
