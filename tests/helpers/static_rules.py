@@ -344,6 +344,7 @@ MOCK_ENVIRONMENT = {
     "CAMP_TENDER_MQTT_HOST": "broker",
     "CAMP_TENDER_GX_HOST": "broker",
 }
+MOCK_VARIABLES = {"${MOCK_SPEED:-60}", "${TZ:-Etc/UTC}"}
 
 
 def mock_compose_problems(text: str) -> list[str]:
@@ -361,11 +362,23 @@ def mock_compose_problems(text: str) -> list[str]:
     ]
     if document.get("name") != "camp-tender-mock":
         found.append("the project does not have its own name")
+    # Compose fills these in after this check has read the file, so a path could change.
+    found += [
+        f"variable in {value!r}"
+        for value in _strings(document)
+        if "$" in value and value not in MOCK_VARIABLES
+    ]
     for name, secret in document.get("secrets", {}).items():
         if set(secret) != {"file"} or not _in_the_mocks_folders(secret["file"]):
             found.append(f"secret {name}: {secret}")
     for name, service in document["services"].items():
         found += [f"{name}: {key}" for key in service if key not in MOCK_SERVICE_KEYS]
+        own_build = {"context": "..", "dockerfile": "gateway/Dockerfile"}
+        if service.get("build", own_build) != own_build:
+            found.append(f"{name}: build {service['build']}")
+        # Home Assistant cannot run read-only.
+        if name != "homeassistant" and service.get("read_only") is not True:
+            found.append(f"{name}: not read_only")
         if service.get("cap_drop") != ["ALL"]:
             found.append(f"{name}: cap_drop is not ALL")
         if service.get("security_opt") != ["no-new-privileges:true"]:
@@ -380,6 +393,8 @@ def mock_compose_problems(text: str) -> list[str]:
         for volume in service.get("volumes", []):
             if not isinstance(volume, str) or not _in_the_mocks_folders(volume.partition(":")[0]):
                 found.append(f"{name}: volume {volume}")
+            elif not volume.startswith("../data/mock/") and not volume.endswith(":ro"):
+                found.append(f"{name}: can write to {volume}")
         environment = service.get("environment", {})
         if not isinstance(environment, dict):
             found.append(f"{name}: environment is not a mapping")
@@ -391,6 +406,19 @@ def mock_compose_problems(text: str) -> list[str]:
         if image != "camp-tender:mock" and "@sha256:" not in image:
             found.append(f"{name}: image {image!r} has no digest")
     return found
+
+
+def _strings(value: object) -> Iterator[str]:
+    """Every string in a parsed document, keys included."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+    elif isinstance(value, str):
+        yield value
 
 
 def _in_the_mocks_folders(source: str) -> bool:
