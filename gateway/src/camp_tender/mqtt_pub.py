@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, cast
@@ -122,10 +122,13 @@ class MqttPublisher:
         client_factory: PublishClientFactory,
         prefix: str = "camp-tender",
         entities: Sequence[TelemetryEntity] = (),
+        skip: Collection[str] = (),
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        """``skip`` lists the fields that came from Home Assistant, which needs no copy back."""
         self._store = store
+        self._skip = frozenset(skip)
         self._client_factory = client_factory
         self._prefix = prefix
         self._discovery = [discovery_message(prefix, entity) for entity in entities]
@@ -182,6 +185,8 @@ class MqttPublisher:
             self._status_at = now
             await self._publish(client, status_topic(self._prefix), "online")
         for record in self._store.snapshot().records:
+            if record.logical_device_id in self._skip:
+                continue
             await self._publish_record(client, record, now)
 
     async def _publish_record(self, client: PublishClient, record: StateRecord, now: float) -> None:

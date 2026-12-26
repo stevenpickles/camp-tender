@@ -53,12 +53,17 @@ recorder:
   # seconds of history.
   commit_interval: 30
   exclude:
+    # The automation below runs every 2 s, and would fill the database.
+    event_types:
+      - automation_triggered
+      - call_service
     entity_globs:
       - sensor.*watchdog*
       - binary_sensor.*watchdog*
       - sensor.todo_m2_watchdog_*
     entities:
       - sun.sun
+      - automation.camp_tender_send_readings
 
 template:
   # Once a minute, for history. A source that is unavailable, or has not reported
@@ -152,6 +157,91 @@ template:
         # The integration's own "Data Healthy" sensor. OneControl values change
         # rarely, so their age says nothing about the link.
         state: "{{ not is_state('binary_sensor.todo_m2_onecontrol_data_healthy', 'on') }}"
+
+# Readings for the gateway, which has no Bluetooth of its own. One MQTT message every 2 s,
+# readings only, never retained. The broker lets this account publish to this one topic
+# (configs/mosquitto/acl.example), and the gateway only listens there.
+#
+# `age` is how old the reading really is, so a frozen sensor ages on the gateway too. A
+# reading that is missing, or whose age is below 0 because the clock moved, goes out as null:
+# never 0 and never its last value. OneControl values change rarely, so their age says
+# nothing. The integration's own "Data Healthy" sensor vouches for them instead.
+#
+# The names on the left belong to gateway/src/camp_tender/drivers/home_assistant.py. Add one
+# there first. TODO(M2), TODO(M4): the entity IDs, as above.
+automation:
+  - id: camp_tender_send_readings
+    alias: camp-tender send readings
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        seconds: "/2"
+    # Quiet until there is something to send. MQTT must be set up by then, or every run logs
+    # an error.
+    conditions:
+      - condition: template
+        value_template: >
+          {{ states.binary_sensor.todo_m2_onecontrol_data_healthy is not none
+             or states.sensor.todo_m2_watchdog_voltage_line_1 is not none }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: camp-tender-ha/readings
+          qos: 0
+          retain: false
+          payload: >
+            {%- set healthy = is_state('binary_sensor.todo_m2_onecontrol_data_healthy', 'on') -%}
+            {%- set shore = {
+                  'shore.l1.voltage': 'todo_m2_watchdog_voltage_line_1',
+                  'shore.l1.current': 'todo_m2_watchdog_current_line_1',
+                  'shore.l1.power': 'todo_m2_watchdog_power_line_1',
+                  'shore.l2.voltage': 'todo_m2_watchdog_voltage_line_2',
+                  'shore.l2.current': 'todo_m2_watchdog_current_line_2',
+                  'shore.l2.power': 'todo_m2_watchdog_power_line_2',
+                  'shore.energy': 'todo_m2_watchdog_energy'} -%}
+            {%- set numbers = {
+                  'tank.fresh': 'todo_m2_onecontrol_fresh_tank',
+                  'tank.grey_1': 'todo_m2_onecontrol_grey_tank_1',
+                  'tank.grey_2': 'todo_m2_onecontrol_grey_tank_2',
+                  'tank.black': 'todo_m2_onecontrol_black_tank',
+                  'onecontrol.battery.voltage': 'todo_m2_onecontrol_system_voltage'} -%}
+            {%- set words = {
+                  'position.slide': 'todo_m2_onecontrol_slide',
+                  'position.awning': 'todo_m2_onecontrol_awning',
+                  'position.leveling': 'todo_m2_onecontrol_leveling'} -%}
+            {%- set flags = {
+                  'light.interior': 'todo_m2_onecontrol_interior_lights',
+                  'light.awning': 'todo_m2_onecontrol_awning_light',
+                  'climate.air_conditioner': 'todo_m2_onecontrol_air_conditioner',
+                  'climate.furnace': 'todo_m2_onecontrol_furnace',
+                  'water.pump': 'todo_m2_onecontrol_water_pump',
+                  'water.heater': 'todo_m2_onecontrol_water_heater',
+                  'onecontrol.generator.running': 'todo_m2_onecontrol_generator'} -%}
+            {%- set ns = namespace(out=[]) -%}
+            {%- for name, entity in shore.items() -%}
+              {%- set s = states.sensor[entity] -%}
+              {%- set age = (now() - s.last_reported).total_seconds() if s is not none else -1 -%}
+              {%- set value = s.state | float(none) if age >= 0 else none -%}
+              {%- set ns.out = ns.out + [(name, {'value': value, 'age': age})] -%}
+            {%- endfor -%}
+            {%- for name, entity in numbers.items() -%}
+              {%- set s = states.sensor[entity] -%}
+              {%- set value = s.state | float(none) if healthy and s is not none else none -%}
+              {%- set ns.out = ns.out + [(name, {'value': value, 'age': 0})] -%}
+            {%- endfor -%}
+            {%- for name, entity in words.items() -%}
+              {%- set s = states.sensor[entity] -%}
+              {%- set known = healthy and s is not none and s.state not in ['unknown', 'unavailable'] -%}
+              {%- set ns.out = ns.out + [(name, {'value': s.state | lower if known else none, 'age': 0})] -%}
+            {%- endfor -%}
+            {%- for name, entity in flags.items() -%}
+              {%- set s = states.binary_sensor[entity] -%}
+              {%- set known = healthy and s is not none -%}
+              {%- set value = {'on': true, 'off': false}.get(s.state) if known else none -%}
+              {%- set ns.out = ns.out + [(name, {'value': value, 'age': 0})] -%}
+            {%- endfor -%}
+            {{ dict(ns.out) | to_json }}
 
 lovelace:
   dashboards:

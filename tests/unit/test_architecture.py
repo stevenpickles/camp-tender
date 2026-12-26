@@ -23,6 +23,7 @@ SAFETY_MODULES = {
     "drivers/base.py",
     "drivers/ids_can.py",
     "drivers/victron_gx.py",
+    "drivers/home_assistant.py",
 }
 
 type Rule = Callable[[str, str], list[str]]
@@ -65,6 +66,25 @@ def test_source_rule(rule: Rule) -> None:
 )
 def test_source_rule_detects_a_violation(rule: Rule, bad: str) -> None:
     assert rule("api.py", bad)
+
+
+def test_the_home_assistant_driver_only_reads_one_topic() -> None:
+    assert rules.ha_driver_problems(FILES[rules.HA_DRIVER]) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("subscribe(READINGS_TOPIC", "subscribe('#'"),
+        ('"camp-tender-ha/readings"', '"camp-tender-ha/#"'),
+        ("self._set_link(True)", "self._set_link(True)\n                await client.publish('x')"),
+        ("self._set_link(True)", "await client.subscribe('y')"),
+    ],
+)
+def test_a_wider_home_assistant_driver_is_detected(old: str, new: str) -> None:
+    source = FILES[rules.HA_DRIVER]
+    assert old in source, "the file changed: update this sample"
+    assert rules.ha_driver_problems(source.replace(old, new, 1))
 
 
 def test_the_can_driver_redeems_before_it_sends() -> None:

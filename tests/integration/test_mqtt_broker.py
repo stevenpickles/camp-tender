@@ -19,6 +19,11 @@ import aiomqtt
 import pytest
 import yaml
 from camp_tender.drivers.base import Sample
+from camp_tender.drivers.home_assistant import (
+    READINGS_TOPIC,
+    HomeAssistantDriver,
+    readings_client_factory,
+)
 from camp_tender.models import Source
 from camp_tender.mqtt_pub import MqttPublisher, TelemetryEntity, publish_client_factory
 from camp_tender.state_store import StateStore
@@ -195,6 +200,45 @@ def test_shipped_acl_lets_nobody_command(broker: int) -> None:
             await asyncio.sleep(0.2)
             listening.cancel()
         assert [str(message.topic) for message in seen] == ["camp-tender/probe"]
+
+    run(scenario())
+
+
+def test_readings_go_from_home_assistant_to_the_gateway_and_no_other_way(broker: int) -> None:
+    """The gateway's own driver, against the shipped permissions."""
+    body = b'{"tank.fresh": {"value": 80, "age": 0}}'
+
+    async def scenario() -> None:
+        samples: list[Sample] = []
+        driver = HomeAssistantDriver(
+            client_factory=readings_client_factory(
+                "127.0.0.1", broker, username="camp-tender", password=PASSWORD
+            ),
+            sink=samples.append,
+            on_link=lambda source, up: None,
+        )
+        reading = asyncio.create_task(driver.run())
+        async with asyncio.timeout(10):
+            while not driver.connected:  # noqa: ASYNC110
+                await asyncio.sleep(0.02)
+        # The gateway's account may not write the topic, and a retained one is refused too.
+        async with client(broker, "camp-tender") as gateway:
+            await gateway.publish(READINGS_TOPIC, body)
+        with suppress(aiomqtt.MqttError):
+            async with client(broker, "homeassistant") as home:
+                await home.publish(READINGS_TOPIC, body, qos=1, retain=True, timeout=2)
+        async with client(broker, "homeassistant") as home:
+            await home.publish("camp-tender-ha/other", body)
+            await asyncio.sleep(0.3)
+            assert samples == []
+            await home.publish(READINGS_TOPIC, body)
+            async with asyncio.timeout(5):
+                while not samples:  # noqa: ASYNC110
+                    await asyncio.sleep(0.02)
+        assert [(s.logical_device_id, s.value) for s in samples] == [("tank.fresh", 80.0)]
+        reading.cancel()
+        with suppress(asyncio.CancelledError):
+            await reading
 
     run(scenario())
 

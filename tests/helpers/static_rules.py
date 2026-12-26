@@ -16,7 +16,8 @@ import yaml
 
 CAN_DRIVER = "drivers/ids_can.py"
 GX_DRIVER = "drivers/victron_gx.py"
-MQTT_MODULES = {"mqtt_pub.py", GX_DRIVER, "main.py"}
+HA_DRIVER = "drivers/home_assistant.py"
+MQTT_MODULES = {"mqtt_pub.py", GX_DRIVER, HA_DRIVER, "main.py"}
 
 SEND_CALLS = {"send", "send_periodic", "sendall", "sendmsg", "sendto"}
 BLE_MODULES = {"bleak", "bless", "bluepy", "bluetooth", "dbus", "dbus_fast", "gatt", "pygatt"}
@@ -125,8 +126,8 @@ def retained_publishes(name: str, source: str) -> list[str]:
 
 
 def subscriptions(name: str, source: str) -> list[str]:
-    """Only the GX driver may subscribe to MQTT. The in-process store feed is not MQTT."""
-    if name == GX_DRIVER:
+    """Only two drivers may subscribe to MQTT. The in-process store feed is not MQTT."""
+    if name in {GX_DRIVER, HA_DRIVER}:
         return []
     tree = ast.parse(source)
     found = [
@@ -140,6 +141,18 @@ def subscriptions(name: str, source: str) -> list[str]:
             for line, module in _imports(tree)
             if module in {"aiomqtt", "paho"}
         ]
+    return found
+
+
+def ha_driver_problems(source: str) -> list[str]:
+    """Home Assistant's driver reads one fixed topic and has no way to publish."""
+    calls = [(node, attr) for node, _, attr in _calls(ast.parse(source))]
+    found = [f"line {n.lineno} calls .{attr}()" for n, attr in calls if attr.startswith("publish")]
+    topics = [ast.unparse(n.args[0]) for n, attr in calls if attr == "subscribe" and n.args]
+    if topics != ["READINGS_TOPIC"]:
+        found.append(f"subscribes to {topics}")
+    if not re.search(r'^READINGS_TOPIC = "camp-tender-ha/readings"$', source, re.MULTILINE):
+        found.append("the topic is not the one that the broker allows")
     return found
 
 
