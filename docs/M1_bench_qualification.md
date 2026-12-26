@@ -2,8 +2,8 @@
 
 Bench only. Nothing here touches the coach. Do M1A completely before M1B.
 
-**Exception, the owner's decision on 2026-12-26:** while M1A is rewritten for the converter, M1B bench work may go ahead
-on converter power, with nothing connected to the coach. M3 still waits for M1A.
+**Exception, the owner's decision on 2026-12-26:** M1B bench work may go ahead on converter power before M1A is
+finished, with nothing connected to the coach. M3 still waits for M1A.
 
 Date: ____________  Pi OS and kernel (`uname -a`): ____________  HAT revision: ____________
 
@@ -18,7 +18,7 @@ Date: ____________  Pi OS and kernel (`uname -a`): ____________  HAT revision: _
   5 V into the Pi's pins (schematic: P11), which can damage it. Check it before every first power-up.
 - Make every wiring and jumper change with power off. **The only exceptions are the steps in B1, B4, B7 and B8 that say
   to plug, unplug or short the CAN pair.** There the timing is the test. This is our own judgment, for this bench only:
-  the pair carries signals and no supply, nothing on it can move, and the supply is current-limited and fused. Keep
+  the pair carries signals and no supply, nothing on it can move, and the supply is current-limited and fused (A1). Keep
   the ground wire connected, touch only `CAN_H` and `CAN_L`, and leave power, jumpers and the HAT itself alone.
   **On the coach there is no exception:** the tap goes in and out with the coach bus powered off.
 - Where this page and Waveshare's or Kvaser's documentation disagree, follow theirs and write it down.
@@ -31,6 +31,8 @@ What we know, and from where:
 | 5 V from the Pi's header only; two MCP2515; SN65HVD230 or SI65HVD230; isolated | Schematic |
 | Two 16 MHz crystals, Y1 and Y2 | Schematic. The marking on the board has not been read: B1 |
 | CAN0 is on CE0 (`spi0.0`), CAN1 on CE1 (`spi0.1`) | Schematic. Both controllers found there on the bench Pi, 2026-12-26. Not yet tested at the terminals: B1 |
+| The converter: 6.5 to 42 V DC in, 5 V at 5 A out, 5 A current limit, reverse polarity protection, **no fuse** | The owner, who designed it, 2026-12-26. Not measured here: that is M1A |
+| The converter feeds the Pi through a USB-C cable sold as 240 W | The owner, 2026-12-26 |
 | Interrupts GPIO 23 (CAN0) and 25 (CAN1) | Schematic (23 or 22, and 25 or 24). The wiki gives 23 and 25 as the defaults, and the 0-ohm resistors are in the default positions (the owner, 2026-12-26) |
 
 The schematic is [Waveshare's](https://files.waveshare.com/upload/1/15/2-CH-CAN-HAT-Schematic.pdf), read 2026-12-26. It
@@ -40,34 +42,45 @@ carries no revision, so a board can differ from it.
 
 # M1A: Power
 
-**Do not carry out A1 to A6 on the 2-CH CAN HAT. Never put supply voltage on any HAT terminal or header: its screw
-terminals are only CAN_H, CAN_L and G.** M1A was written for the 2-CH CAN HAT+, whose own regulator feeds the Pi from 7 to 36 V. The bench
-has the 2-CH CAN HAT, which a 12 V to 5 V converter feeds through the Pi's USB-C. TODO(M1B): rewrite M1A, and
-`scripts/bench_power_check.sh`, for that converter, which the owner designed (its ratings are needed). Until then M1A cannot pass, and
-M3 waits for it. The steps below are kept only as the starting point for that rewrite.
+This checks the owner's own 12 V to 5 V converter, which feeds the Pi's USB-C. The HAT runs from the Pi and adds only
+its own load. **Never put supply voltage on any HAT terminal or header:** its screw terminals are only CAN_H, CAN_L
+and G.
 
-Equipment: bench supply with current limit, inline ATC fuse holder with a **3 to 5 A** fuse, multimeter, HAT, Pi.
+Equipment: bench supply with current limit, inline fuse holder with a **5 A** fuse, multimeter, the converter and its
+USB-C cable, Pi with the HAT.
+
+**Why it needs a fuse when it has a current limit.** The limit protects what comes after the converter. It does
+nothing for a short in the wires before it, or for a converter that fails as a short. Then only the source limits the
+current, and a coach battery can heat a wire until it burns.
+
+**Why 5 A.** At our 15 W limit in A4 the input draws about 2.1 A at 7 V and 1.3 A at 12 V, so 5 A does not blow in
+normal use. Every wire and connector between the source and the converter must be rated for more than the fuse.
 
 ### A1. Before power
 
-- [ ] Logic jumper at 3.3 V. HAT fully seated. Standoffs fitted, and nothing on the HAT touches the HDMI ports.
-- [ ] Fuse is in the **positive** lead, close to the supply. Rating: ______ A
-- [ ] Polarity checked with the meter at the HAT terminal. Do not count on reverse polarity protection.
+- [ ] Fuse fitted in the **positive** lead, as close to the source as it will go. Rating: ______ A. Until it is, run the
+      converter only from a bench supply with its current limit set, and only while somebody is there.
+- [ ] Input wire size and rating: ____________
+- [ ] Polarity checked with the meter at the converter's input. Do not count on its reverse polarity protection.
 - [ ] No short between input + and -. Reading: ______
-- [ ] USB-C empty and taped.
+- [ ] HAT logic jumper at 3.3 V. HAT fully seated. Standoffs fitted, and nothing on the HAT touches the HDMI ports.
+- [ ] Nothing else feeds the Pi: no second USB supply, nothing on the 5 V pins or the HAT's P12.
 
-### A2. HAT alone, no Pi
+### A2. Converter alone, no Pi
 
-Supply at 12.0 V, current limit 0.5 A.
+Supply at 12.0 V, current limit 0.5 A, nothing on the output.
 
-- [ ] Voltage between a 5 V pin and GND: ______ V. **Pass:** 4.9 to 5.25 V.
+- [ ] Output voltage: ______ V. **Pass:** 4.9 to 5.25 V.
+- [ ] The same at 7.0 V in: ______ V, and at 30.0 V in: ______ V. **Pass:** 4.9 to 5.25 V at both.
+- [ ] Switch the supply on and off 10 times at 12.0 V. The output never reads above 5.25 V. Highest: ______ V. (A meter
+      misses fast spikes. With a scope, record the peak: ______ V ☐ no scope)
 - [ ] No heat or smell after 5 min.
 
-**Fail:** power off. Do not fit the Pi.
+**Fail:** power off. Do not connect the Pi.
 
-### A3. Pi on the HAT
+### A3. With the Pi and HAT
 
-Supply at 12.0 V, current limit 2.0 A. Fit the Pi with power off, then boot.
+Supply at 12.0 V, current limit 2.5 A. Connect with power off, then boot.
 
 ```
 vcgencmd get_throttled
@@ -94,23 +107,27 @@ Install `stress-ng`. Attach everything you will really use, including any USB ad
 stress-ng --cpu 4 --vm 1 --vm-bytes 50% --timeout 30m
 ```
 
-Read volts and amps at the supply. Input watts divided by 5 is the most the 5 V side can be drawing, because the
-regulator is never 100 % efficient. **8 W in therefore means 1.6 A or less out.**
+Read volts and amps at the converter's input. Input watts divided by 5 is the most the 5 V side can be drawing,
+because no converter is 100 % efficient. **15 W in therefore means 3 A or less out.** That is our review threshold,
+not a rating: it is what the usual 5 V, 3 A supply for a Pi 4 can give, and it leaves 2 A of the converter's stated 5
+A.
 
-| State | Input V | Input A | Input W | W / 5 = max 5 V amps | 5 V pin | `get_throttled` |
-| --- | --- | --- | --- | --- | --- | --- |
-| Idle | | | | | | |
-| 10 min load | | | | | | |
-| 30 min load | | | | | | |
+Measure the 5 V at the Pi's header, pin 2 or 4 to pin 6, so that the cable's loss is included.
 
-- [ ] **Pass:** 8 W or less, 5 V pin at 4.9 V or more, `0x0`, and nothing too hot to touch.
-- **Over 8 W:** stop and review. Measure the real 5 V current, check the regulator's datasheet, or feed the Pi another
-  way. Do not simply raise the threshold.
+| State | Input V | Input A | Input W | W / 5 = max 5 V amps | 5 V pin | Converter temp. | `get_throttled` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Idle | | | | | | | |
+| 10 min load | | | | | | | |
+| 30 min load | | | | | | | |
+
+- [ ] **Pass:** 15 W or less, 5 V pin at 4.9 V or more, `0x0`, and no part of the converter too hot to touch.
+- **Over 15 W:** stop and find out what draws it. Do not simply raise the threshold.
+- This does not test the converter at 5 A. Nothing here needs that much.
 
 ### A5. Input sweep
 
-Under the A4 load, current limit 2.5 A. Change slowly and hold each step 5 min. **Never below 7 V or above 36 V.** We stop at
-30 V because nothing in this coach needs more.
+Under the A4 load, current limit 3 A. Change slowly and hold each step 5 min. **Never above 42 V, and never below 6.5
+V.** We stop at 30 V because nothing in this coach needs more.
 
 | Step | Input V | Input A | 5 V pin | `get_throttled` | Pass |
 | --- | --- | --- | --- | --- | --- |
@@ -120,18 +137,34 @@ Under the A4 load, current limit 2.5 A. Change slowly and hold each step 5 min. 
 | 4 | 11.0 | | | | ☐ |
 | 5 | 10.0 | | | | ☐ |
 | 6 | 9.0 | | | | ☐ |
-| 7 | 8.0 (lowest) | | | | ☐ |
-| 8 | 18.0 | | | | ☐ |
-| 9 | 24.0 | | | | ☐ |
-| 10 | 30.0 (highest) | | | | ☐ |
+| 7 | 8.0 | | | | ☐ |
+| 8 | 7.0 (lowest) | | | | ☐ |
+| 9 | 18.0 | | | | ☐ |
+| 10 | 24.0 | | | | ☐ |
+| 11 | 30.0 (highest) | | | | ☐ |
 
 - Current rises as voltage falls. If the fuse or the current limit trips at a low step, record it and stop there.
-- This is a slow sweep. It does **not** prove the board survives spikes from a vehicle charging system.
+- This is a slow sweep. It does **not** prove the converter survives spikes from a vehicle charging system.
 
 ### A6. Power loss
 
 - [ ] Cut power at the supply 10 times: 5 at idle, 5 under load. The Pi boots every time with no repair needed.
       Boots: ____ / 10. After each: `get_throttled` = ______
+- [ ] With the Pi idle, turn the supply down slowly from 12 V until the Pi stops, then up again, once. This is the only
+      step that goes below 6.5 V. It boots by itself at ______ V, and does not restart over and over near the limit. (A
+      battery runs down like this.)
+
+### A7. Before it goes in the coach
+
+M1A passes without these. They must be answered from the converter's design before M3, because a bench supply cannot
+show them:
+
+- [ ] TODO(M2): what happens to the output if the converter's switch fails short? Without protection, the coach's 12 V
+      reaches the Pi. Answer: ____________
+- [ ] TODO(M2): what absorbs spikes above 42 V, for example when a charger is running and the battery is disconnected?
+      Answer: ____________
+- [ ] TODO(M2): what does it draw with the Pi shut down? A parked coach's battery has to feed it. Measured: ______ mA
+- [ ] The fuse sits at the coach's 12 V source, not at the converter ([M2](M2_coach_recon_sheet.md), section 8).
 
 **M1A result:** ☐ pass ☐ fail  Notes: ________________________________
 
@@ -573,7 +606,7 @@ Setup: can1 normal. can0 listen-only, so it never ACKs. **Leaf unplugged from th
 | B8 recall | ☐ | | |
 | Three-node pytest | ☐ | | |
 
-M3 needs M1A and B1 to B7. M5 needs B8 as well.
+M3 needs M1A, its A7 answers, and B1 to B7. M5 needs B8 as well.
 
 Proposed, not yet confirmed by the owner: the three-node pytest does not hold up M3, because the silence that matters
 for M3 is proved by B3 steps 2 to 4. What is then left unchecked: the pytest has the Leaf send 1000 frames, 11-bit and
