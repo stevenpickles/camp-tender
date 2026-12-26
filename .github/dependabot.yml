@@ -31,3 +31,5 @@ updates:
     target-branch: dev
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    groups:
+      images: { patterns: ["*"] }

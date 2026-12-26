@@ -33,14 +33,14 @@ On the Pi, from the repository folder:
 
 ```
 mkdir -p data/mock/homeassistant
-openssl rand -hex 32 > data/mock/api_token
+openssl rand -hex 32 > data/mock/api_token && chmod 644 data/mock/api_token
 sudo modprobe vcan
 docker compose -f mock_coach/docker-compose.yml up -d --build
 python3 mock_coach/setup_ha.py
 ```
 
 `setup_ha.py` waits for Home Assistant, then creates the user `mock` and connects it to the mock broker. It is needed
-once. **It is for the mock only.** The real Home Assistant is set up by hand, following the
+once, and running it again does no harm. **It is for the mock only.** The real Home Assistant is set up by hand, following the
 [M0 checklist](M0_safety_checklist.md).
 
 To see it from another computer, open a tunnel there and leave it running:
@@ -52,7 +52,8 @@ ssh -L 18123:127.0.0.1:18123 -L 18099:127.0.0.1:18099 <user>@<pi>
 Then open <http://localhost:18123> and choose **Camp Tender** in the sidebar. The password is in
 `data/mock/ha_password` on the Pi. The gateway's API is on port 18099, with the token in `data/mock/api_token`.
 
-A day passes in 24 minutes. For real time, start it with `MOCK_SPEED=1`.
+A day passes in 24 minutes. For real time, start it with `MOCK_SPEED=1`. Restarting the `coach` service resets the battery
+and tanks, and the energy meter jumps forward.
 
 ## Break something
 
@@ -67,7 +68,7 @@ Without a name it prints the current one. `normal` puts everything right.
 | `shore-lost` | Shore power fails | The Watchdog, which it powers, is unavailable. The battery discharges |
 | `watchdog-gone` | Its Bluetooth link drops | Shore values unavailable, and the stale warning |
 | `watchdog-frozen` | It stays "online" but stops reporting | The old value stays, **and the stale warning appears** within about 15 s |
-| `onecontrol-gone` | Its link drops, and its CAN nodes go quiet | Coach values unavailable, and the stale warning |
+| `onecontrol-gone` | Both ways to OneControl fail at once: the Bluetooth link and the CAN nodes. On the coach they can fail separately | Coach values unavailable, and the stale warning |
 | `tank-sensor-failed` | The fresh tank reports nothing | Unknown, never 0 |
 | `gx-battery-invalid` | The GX reports the battery as invalid | Battery values unavailable, never 0. Solar carries on |
 | `gx-silent` | The GX stops answering | After 60 to 90 s, every GX value is unavailable |
@@ -82,4 +83,5 @@ The last two are visible only in the gateway's API: it does not publish CAN data
 docker compose -f mock_coach/docker-compose.yml down
 ```
 
-Delete `data/mock` as well to start from nothing next time. Home Assistant's files there belong to root.
+Until then it also comes back by itself after a reboot, beside the real stack. Delete `data/mock` as well to start from
+nothing next time, with `sudo`: Home Assistant's files in it belong to root.

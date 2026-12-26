@@ -79,8 +79,8 @@ What these tests do not cover:
 | B14 | The host script sets listen-only, 250 kbit/s, `restart-ms 0`, a queue of 1 and no one-shot, and refuses without can0's SPI device, or fails (checked as text only) | **arch** `can0_service_configures_listen_only_or_fails`, `weakened_can0_setup_is_detected`, `nothing_turns_one_shot_on`, `can0_unit_and_udev_rule_name_the_same_device`, `can0_device_drift_is_detected` | M1B B2, B4 | M0, M1B |
 | B15 | No other process can send on `can0` | **Not met.** Only listen-only prevents it; see [M5 blockers](ARCHITECTURE.md#m5-blockers) | M1B B3 | M1B, M5 |
 | B16 | Home Assistant can call BlueZ on the host's D-Bus and no other service | `tests/integration/test_dbus_proxy.py`: `only_bluez_can_be_called_through_the_filter`, `without_the_filter_the_same_calls_get_through`, `the_unit_names_bluez_and_nothing_else`, `no_container_gets_the_host_bus`. Stand-in services on a private bus, not a Pi | M0 section 4, M2 section 9 | M0, M2 |
-| B17 | The mock coach cannot reach a real bus: it shares no namespace with the host, sends only on `vcan`, and publishes on loopback only | **mock** `the_mock_stack_cannot_reach_the_real_one`, `a_way_out_of_the_mock_stack_is_detected`, `the_mock_never_opens_a_bus_that_is_not_virtual`, `no_gateway_code_knows_about_the_mock` | None | M0 |
 | B12 | Upstream frame facts match this coach | None until captures exist | M3 capture | M3 |
+| B17 | The mock coach cannot reach a real bus: it shares no namespace with the host, sends only on `vcan`, and publishes on loopback only | **mock** `the_mock_stack_cannot_reach_the_real_one`, `a_way_out_of_the_mock_stack_is_detected`, `the_mock_never_opens_a_bus_that_is_not_virtual`, `no_gateway_code_knows_about_the_mock` | None | M0 |
 
 ## State
 
