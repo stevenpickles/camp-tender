@@ -1,25 +1,37 @@
 # Append to /boot/firmware/config.txt, then reboot.
-# Waveshare 2-CH Isolated CAN HAT+ (SKU 27338, dual MCP2515) on a Raspberry Pi 4B.
+# Waveshare 2-CH CAN HAT (SKU 17912, no plus, dual MCP2515) on a Raspberry Pi 4B.
 #
-# UNVERIFIED_UNTIL_M1B: oscillator, interrupt GPIOs, chip selects and the spi
-# overlay. The values are Waveshare's, read 2026-12-21 from
-#   https://www.waveshare.com/wiki/2-CH_CAN_HAT+
-# That page names the product but not the SKU. The older "2-CH CAN HAT" (no plus)
-# is wired differently: do not use its overlay lines.
+# The values are Waveshare's, read 2026-12-26 from
+#   https://www.waveshare.com/wiki/2-CH_CAN_HAT
+# Not the 2-CH CAN HAT+ (SKU 27338): that board uses SPI1 and interrupts 22 and 13.
+# On this board those lines fail with "MCP251x didn't enter in conf mode after
+# reset" (bench Pi, 2026-12-26). The HAT+ has an ID EEPROM, so on a HAT+ the Pi
+# shows /proc/device-tree/hat; this board has none.
 #
-# TODO(M1B): confirm on the bench, before anything is connected to the coach:
+# Seen on the bench Pi on 2026-12-26 with these lines, kernel 6.18.65+rpt-rpi-v8:
+# "mcp251x spi0.0 can0: MCP2515 successfully initialized" and the same for
+# spi0.1 can1, each with clock 8000000.
+#
+# TODO(M1B): still to confirm on the bench, before anything is connected to the coach:
 #   1. Read the frequency printed on both crystals. It must match `oscillator`.
-#      A wrong value gives a wrong bit rate, not an error message.
-#   2. INT_0 and INT_1 can be moved with 0-ohm resistors. Check that they are in
-#      the default positions (BCM 22 and BCM 13).
-#   3. dmesg | grep -i mcp251x     two "successfully initialized" lines, no errors
-#   4. ip -details link show can0  clock should be half the oscillator (8000000)
-#   5. scripts/bench_can_loopback.sh passes
+#      A wrong value gives a wrong bit rate, not an error message. The 8000000
+#      clock above is worked out from `oscillator`, so it proves nothing.
+#   2. INT_0 and INT_1 can be moved with 0-ohm resistors (wiki: INT_0 to 22,
+#      INT_1 to 24). Check they are in the default positions (BCM 23 and BCM 25).
+#   3. scripts/bench_can_loopback.sh passes.
+#
+# Waveshare's page also lists `dtoverlay=spi-bcm2835-overlay`. No overlay of that
+# name ships in /boot/firmware/overlays on this kernel, and the controllers come
+# up without it, so it is left out.
+
+# Keep can1 above can0. The kernel names the controllers in the order they are
+# probed, and the later overlay line is probed first. On the bench Pi, can0 first
+# gave can0 on spi0.1 on 5 of 5 boots. udev cannot swap two names that are both
+# taken, so 99-can-spi.rules failed ("File exists"), and camp-tender-can0 waited
+# with can0 down. can1 first gave can0 on spi0.0, the service up and LISTEN-ONLY,
+# on 5 of 5 boots (2026-12-26). The order is what was seen, not a kernel promise:
+# the can0 service checks the SPI device itself and refuses a swap.
 
 dtparam=spi=on
-dtoverlay=spi1-3cs
-dtoverlay=mcp2515,spi1-1,oscillator=16000000,interrupt=22
-dtoverlay=mcp2515,spi1-2,oscillator=16000000,interrupt=13
-
-# Waveshare's page also lists `dtoverlay=i2c0`. CAN does not use I2C, so it is left
-# out. TODO(M1B): add it only if a channel does not appear without it.
+dtoverlay=mcp2515-can1,oscillator=16000000,interrupt=25
+dtoverlay=mcp2515-can0,oscillator=16000000,interrupt=23
