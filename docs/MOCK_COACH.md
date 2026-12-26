@@ -75,7 +75,12 @@ Without a name it prints the current one. `normal` puts everything right.
 | `can-silent` | No node announces itself | The gateway drops its 10 nodes (`inventory_epoch` changes) |
 | `can-address-swap` | A motor announces itself at a light's address | `inventory_epoch` changes, so a command formed before is refused |
 
-The last two are visible only in the gateway's API: it does not publish CAN data until M3 confirms the frames.
+The gateway gets the Bluetooth readings too, passed on by Home Assistant, so its API shows the same faults.
+
+The last two are visible only in that API: it does not publish CAN data until M3 confirms the frames.
+
+After updating the mock, stop it and delete `data/mock/homeassistant` before starting it again: Home Assistant keeps the
+entity IDs it first gave.
 
 ## Stop it
 

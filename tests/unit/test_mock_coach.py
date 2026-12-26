@@ -261,7 +261,7 @@ def test_every_placeholder_in_the_real_configuration_has_a_pretend_entity() -> N
             )
         )
     assert used
-    provided = {e.entity_id.partition(".")[2] for e in ha.ENTITIES if e.placeholder}
+    provided = {e.entity_id.partition(".")[2] for e in ha.ENTITIES}
     assert used == provided
 
 

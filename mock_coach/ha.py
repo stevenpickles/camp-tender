@@ -4,8 +4,8 @@ On the coach these come from two Bluetooth integrations, which cannot be mocked 
 inventing their radio protocols. So the mock starts one step later, with the entities, made
 through MQTT discovery. It says nothing about whether the integrations work.
 
-The entities that configs/homeassistant uses have its ``todo_m2_`` placeholder IDs, so the
-real templates and dashboard run unchanged. All are read-only: ``sensor`` and
+They have the ``todo_m2_`` placeholder IDs that configs/homeassistant uses, so the real
+templates, automation and dashboard run unchanged. All are read-only: ``sensor`` and
 ``binary_sensor`` are the only kinds there are.
 """
 
@@ -31,21 +31,18 @@ class Entity:
     unit: str | None = None
     device_class: str | None = None
     kind: Literal["sensor", "binary_sensor"] = "sensor"
-    placeholder: bool = False
-    """True if configs/homeassistant refers to it by a ``todo_m2_`` ID."""
 
     @property
     def entity_id(self) -> str:
-        prefix = "todo_m2" if self.placeholder else "mock"
-        return f"{self.kind}.{prefix}_{self.device}_{self.field}"
+        return f"{self.kind}.todo_m2_{self.device}_{self.field}"
 
 
 def _watchdog(field: str, name: str, unit: str, device_class: str) -> Entity:
-    return Entity("watchdog", field, name, unit, device_class, placeholder=True)
+    return Entity("watchdog", field, name, unit, device_class)
 
 
 def _tank(field: str, name: str) -> Entity:
-    return Entity("onecontrol", field, name, "%", placeholder=True)
+    return Entity("onecontrol", field, name, "%")
 
 
 ENTITIES = (
@@ -56,12 +53,12 @@ ENTITIES = (
     _watchdog("current_line_2", "Current line 2", "A", "current"),
     _watchdog("power_line_2", "Power line 2", "W", "power"),
     _watchdog("energy", "Energy", "kWh", "energy"),
-    Entity("onecontrol", "system_voltage", "System voltage", "V", "voltage", placeholder=True),
+    Entity("onecontrol", "system_voltage", "System voltage", "V", "voltage"),
     _tank("fresh_tank", "Fresh tank"),
     _tank("grey_tank_1", "Grey tank 1"),
     _tank("grey_tank_2", "Grey tank 2"),
     _tank("black_tank", "Black tank"),
-    Entity("onecontrol", "data_healthy", "Data healthy", kind="binary_sensor", placeholder=True),
+    Entity("onecontrol", "data_healthy", "Data healthy", kind="binary_sensor"),
     Entity("onecontrol", "interior_lights", "Interior lights", kind="binary_sensor"),
     Entity("onecontrol", "awning_light", "Awning light", kind="binary_sensor"),
     Entity("onecontrol", "water_pump", "Water pump", kind="binary_sensor"),

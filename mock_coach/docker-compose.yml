@@ -78,6 +78,7 @@ services:
       CAMP_TENDER_API_HOST: 0.0.0.0
       CAMP_TENDER_MQTT_ENABLED: "true"
       CAMP_TENDER_MQTT_HOST: broker
+      CAMP_TENDER_HA_READINGS_ENABLED: "true"
       CAMP_TENDER_GX_ENABLED: "true"
       CAMP_TENDER_GX_HOST: broker
       CAMP_TENDER_GX_PORTAL_ID: mock0gx0portal
