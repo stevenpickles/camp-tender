@@ -2,7 +2,8 @@
 
     python3 mock_coach/setup_ha.py
 
-Run it once on the machine that runs the mock stack. It uses only the standard library.
+Run it on the machine that runs the mock stack. It uses only the standard library, and if
+it is interrupted, running it again finishes the job.
 For the mock only: it talks to one fixed loopback port, which the real system never uses.
 The real Home Assistant is set up by hand (docs/M0_safety_checklist.md).
 """
@@ -24,6 +25,14 @@ URL = "http://127.0.0.1:18123"
 CLIENT_ID = f"{URL}/"
 USER = "mock"
 PASSWORD_FILE = Path(__file__).resolve().parents[1] / "data" / "mock" / "ha_password"
+GONE_FOR_S = 15.0
+"""How long the onboarding page must be missing to mean "finished" and not "starting"."""
+
+
+class CallFailedError(RuntimeError):
+    def __init__(self, path: str, status: int, reason: str) -> None:
+        super().__init__(f"{path}: HTTP {status}: {reason}")
+        self.status = status
 
 
 def call(path: str, body: Any = None, *, token: str | None = None, form: bool = False) -> Any:
@@ -39,17 +48,26 @@ def call(path: str, body: Any = None, *, token: str | None = None, form: bool = 
             return json.loads(response.read() or b"null")
     except urllib.error.HTTPError as exc:
         reason = exc.read(500).decode("utf-8", "replace")
-        raise RuntimeError(f"{path}: HTTP {exc.code}: {reason}") from None
+        raise CallFailedError(path, exc.code, reason) from None
 
 
-def wait_until_up(limit_s: float = 600) -> list[dict[str, Any]]:
+def steps_left(limit_s: float = 600) -> set[str]:
+    """Wait for Home Assistant, then say which onboarding steps are still to do."""
     deadline = time.monotonic() + limit_s
+    missing_since: float | None = None
     while True:
         try:
-            steps: list[dict[str, Any]] = call("/api/onboarding")
-            return steps
-        except (OSError, ValueError):
-            if time.monotonic() > deadline:
+            return {s["step"] for s in call("/api/onboarding") if not s["done"]}
+        except (CallFailedError, OSError, ValueError) as exc:
+            now = time.monotonic()
+            if isinstance(exc, CallFailedError) and exc.status == 404:
+                # Home Assistant drops the page when it restarts after onboarding.
+                missing_since = missing_since or now
+                if now - missing_since >= GONE_FOR_S:
+                    return set()
+            else:
+                missing_since = None
+            if now > deadline:
                 raise
             time.sleep(3)
 
@@ -68,26 +86,44 @@ def exchange(code: str) -> str:
     return str(call("/auth/token", body, form=True)["access_token"])
 
 
-def onboard(done: set[str]) -> str:
-    password = save_password()
+def create_account() -> str:
     account = {
         "client_id": CLIENT_ID,
         "name": "Mock",
         "username": USER,
-        "password": password,
+        "password": save_password(),
         "language": "en",
     }
-    token = exchange(call("/api/onboarding/users", account)["auth_code"])
+    return exchange(call("/api/onboarding/users", account)["auth_code"])
+
+
+def log_in() -> str:
+    try:
+        password = PASSWORD_FILE.read_text(encoding="ascii")
+    except FileNotFoundError:
+        raise RuntimeError(f"an account exists, but {PASSWORD_FILE} does not") from None
+    client = {"client_id": CLIENT_ID}
+    start = {"handler": ["homeassistant", None], "redirect_uri": CLIENT_ID}
+    flow = call("/auth/login_flow", client | start)
+    answer = {"username": USER, "password": password}
+    result = call(f"/auth/login_flow/{flow['flow_id']}", client | answer)
+    if result["type"] != "create_entry":
+        raise RuntimeError(f"Home Assistant refused the password in {PASSWORD_FILE}")
+    return exchange(result["result"])
+
+
+def finish_onboarding(token: str, left: set[str]) -> None:
     for step in ("core_config", "analytics"):
-        if step not in done:
+        if step in left:
             call(f"/api/onboarding/{step}", {}, token=token)
-    if "integration" not in done:
+    if "integration" in left:
         body = {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID}
         call("/api/onboarding/integration", body, token=token)
-    return token
 
 
 def connect_mqtt(token: str) -> None:
+    if call("/api/config/config_entries/entry?domain=mqtt", token=token):
+        return
     flow = call("/api/config/config_entries/flow", {"handler": "mqtt"}, token=token)
     for _ in range(4):
         if flow["type"] == "create_entry":
@@ -104,11 +140,10 @@ def connect_mqtt(token: str) -> None:
 
 
 def main() -> int:
-    steps = {step["step"]: step["done"] for step in wait_until_up()}
-    if steps.get("user"):
-        print("Already set up. To start again: stop the stack and delete data/mock/homeassistant.")
-        return 1
-    connect_mqtt(onboard({name for name, done in steps.items() if done}))
+    left = steps_left()
+    token = create_account() if "user" in left else log_in()
+    finish_onboarding(token, left)
+    connect_mqtt(token)
     print(f"Ready. User: {USER}. The password is in {PASSWORD_FILE}")
     return 0
 
