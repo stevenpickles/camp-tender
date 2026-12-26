@@ -302,10 +302,20 @@ def test_shore_power_also_carries_the_battery_charger() -> None:
     assert drawn > sum(simulated.watts) + simulated.battery_w
 
 
-def test_a_frozen_watchdog_claims_to_be_online_but_stops_reporting() -> None:
-    messages = published(Scenario.WATCHDOG_FROZEN)
-    assert messages[ha.availability_topic("watchdog")] == "online"
-    assert ha.state_topic("watchdog") not in messages
+def test_a_frozen_watchdog_repeats_itself_while_the_coach_goes_on() -> None:
+    simulated = coach()
+    simulated.scenario = Scenario.WATCHDOG_FROZEN
+    before = dict(ha.updates(simulated))
+    simulated.step(1.0)
+    after = dict(ha.updates(simulated))
+    assert after[ha.availability_topic("watchdog")] == "online"
+    assert after[ha.state_topic("watchdog")] == before[ha.state_topic("watchdog")]
+    assert simulated.shore_watts != simulated.meter.watts
+    simulated.scenario = Scenario.NORMAL
+    simulated.step(1.0)
+    assert (
+        dict(ha.updates(simulated))[ha.state_topic("watchdog")] != after[ha.state_topic("watchdog")]
+    )
 
 
 def test_a_failed_tank_sensor_is_null_not_zero() -> None:

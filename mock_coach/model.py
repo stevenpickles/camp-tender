@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import random
 import time
+from dataclasses import dataclass
 from enum import StrEnum
 
 BATTERY_WH = 7000.0
@@ -33,6 +34,13 @@ class Scenario(StrEnum):
     CAN_ADDRESS_SWAP = "can-address-swap"
 
 
+@dataclass(frozen=True, slots=True)
+class Meter:
+    volts: tuple[float, float]
+    watts: tuple[float, float]
+    energy_kwh: float
+
+
 class Coach:
     """Steps through simulated time. ``speed`` is simulated seconds per real second."""
 
@@ -53,6 +61,8 @@ class Coach:
         """What the inverter delivers on each leg."""
         self.shore_watts = (0.0, 0.0)
         """What the shore cord carries: the same loads, and the charger on leg 1."""
+        self.meter = Meter(self.volts, self.shore_watts, self.energy_kwh)
+        """What the Watchdog last measured. It stops moving when the Watchdog is frozen."""
         self.solar_w = 0.0
         self.battery_w = 0.0
         self.step(0.0)
@@ -104,6 +114,9 @@ class Coach:
         if self.soc >= 100 and self.battery_w > 0:
             self.battery_w = 0.0
         self.soc = min(100.0, max(5.0, self.soc + 100 * self.battery_w * hours / BATTERY_WH))
+
+        if self.scenario is not Scenario.WATCHDOG_FROZEN:
+            self.meter = Meter(self.volts, self.shore_watts, self.energy_kwh)
 
         used = 1.5 * hours
         self.tanks["fresh"] = _refill(self.tanks["fresh"] - used, empty=True)

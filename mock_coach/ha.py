@@ -65,7 +65,7 @@ ENTITIES = (
     Entity("onecontrol", "water_heater", "Water heater", kind="binary_sensor"),
     Entity("onecontrol", "furnace", "Furnace", kind="binary_sensor"),
     Entity("onecontrol", "air_conditioner", "Air conditioner", kind="binary_sensor"),
-    Entity("onecontrol", "generator", "Generator running", kind="binary_sensor"),
+    Entity("onecontrol", "generator", "Generator"),
     Entity("onecontrol", "slide", "Slide"),
     Entity("onecontrol", "awning", "Awning"),
     Entity("onecontrol", "leveling", "Leveling"),
@@ -114,12 +114,12 @@ def discovery() -> list[Message]:
 
 
 def readings(coach: Coach) -> dict[str, dict[str, Value]]:
-    amps = [watts / volts for watts, volts in zip(coach.shore_watts, coach.volts, strict=True)]
-    watchdog: dict[str, Value] = {"energy": round(coach.energy_kwh, 3)}
-    for line in (1, 2):
-        watchdog[f"voltage_line_{line}"] = round(coach.volts[line - 1], 2)
-        watchdog[f"current_line_{line}"] = round(amps[line - 1], 3)
-        watchdog[f"power_line_{line}"] = round(coach.shore_watts[line - 1], 1)
+    meter = coach.meter
+    watchdog: dict[str, Value] = {"energy": round(meter.energy_kwh, 3)}
+    for line, volts, watts in zip((1, 2), meter.volts, meter.watts, strict=True):
+        watchdog[f"voltage_line_{line}"] = round(volts, 2)
+        watchdog[f"current_line_{line}"] = round(watts / volts, 3)
+        watchdog[f"power_line_{line}"] = round(watts, 1)
     failed = coach.scenario is Scenario.TANK_SENSOR_FAILED
     onecontrol: dict[str, Value] = {
         "system_voltage": round(coach.battery_v, 2),
@@ -135,7 +135,7 @@ def readings(coach: Coach) -> dict[str, dict[str, Value]]:
         "water_heater": coach.shore,
         "furnace": coach.hour < 6,
         "air_conditioner": coach.cooling,
-        "generator": False,
+        "generator": "off",
         "slide": "extended",
         "awning": "retracted",
         "leveling": "level",
@@ -154,7 +154,7 @@ def updates(coach: Coach) -> list[Message]:
     messages = []
     for device, reading in readings(coach).items():
         messages.append((availability_topic(device), "offline" if gone[device] else "online"))
-        frozen = device == "watchdog" and scenario is Scenario.WATCHDOG_FROZEN
-        if not gone[device] and not frozen:
+        # A frozen Watchdog is still sent: like the real integration, it repeats itself.
+        if not gone[device]:
             messages.append((state_topic(device), json.dumps(reading)))
     return messages

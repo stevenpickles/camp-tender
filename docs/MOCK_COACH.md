@@ -67,7 +67,7 @@ Without a name it prints the current one. `normal` puts everything right.
 | --- | --- | --- |
 | `shore-lost` | Shore power fails | The Watchdog, which it powers, is unavailable. The battery discharges |
 | `watchdog-gone` | Its Bluetooth link drops | Shore values unavailable, and the stale warning |
-| `watchdog-frozen` | It stays "online" but stops reporting | The old value stays, **and the stale warning appears** within about 15 s |
+| `watchdog-frozen` | It stays "online" but repeats its last values, as the real integration does | The old value stays, **and the stale warning appears** within about 15 s |
 | `onecontrol-gone` | Both ways to OneControl fail at once: the Bluetooth link and the CAN nodes. On the coach they can fail separately | Coach values unavailable, and the stale warning |
 | `tank-sensor-failed` | The fresh tank reports nothing | Unknown, never 0 |
 | `gx-battery-invalid` | The GX reports the battery as invalid | Battery values unavailable, never 0. Solar carries on |
