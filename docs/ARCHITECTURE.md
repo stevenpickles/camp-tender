@@ -65,8 +65,8 @@ without `--privileged`. The gateway is Python asyncio.
 - Phase 1 CAN: a Waveshare 2-CH CAN HAT (SKU 17912, two MCP2515 on SPI0, isolated). It has no power
   input of its own and runs from the Pi's 5 V header (schematic). On the bench a 12 V to 5 V converter
   of the owner's own design feeds the Pi's USB-C: 6.5 to 42 V in, 5 V at 5 A out, with a 5 A current
-  limit and reverse polarity protection (the owner; M1A measures it). It has no fuse of its own, so a
-  5 A inline fuse goes next to the 12 V source.
+  limit and reverse polarity protection. That is the owner's statement; M1A checks it only up to 15 W
+  and 30 V. It has no fuse of its own, so a 5 A inline fuse goes next to the 12 V source.
   - **One supply only: the converter into USB-C. Nothing else feeds the Pi's 5 V pins.**
   - Both CAN channels share one isolated ground and supply (schematic), so never connect electrically
     independent vehicle domains to the two ports.

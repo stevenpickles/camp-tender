@@ -43,7 +43,7 @@ at roughly 4.63 V. Measure with a meter and write down:
   - volts at the header, pin 2 or 4 (5V) to pin 6 (GND), idle and under load
   - amps into the 12 V to 5 V converter, at its input
 15 W into the converter is this project's review threshold, not a rating. Above it,
-stop and find out what draws it. Fit the 5 A fuse next to the source first (M1 A1).
+stop and find out what draws it. Fuse the source first, or limit its current (M1 A1).
 One supply only: the converter into USB-C. Nothing else may feed the 5 V pins.
 
 NOTES

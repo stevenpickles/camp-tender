@@ -27,7 +27,8 @@ Notable changes to camp-tender. The format follows
   test keeps them equal. The Pi is fed by a converter into USB-C.
 - M1A now tests the owner's 12 V to 5 V converter instead of the HAT+'s
   regulator. It has no fuse, so a 5 A inline fuse at the source comes first.
-  M1B bench work may go ahead meanwhile, and M3 waits for M1A.
+  Until then it runs only from a current-limited supply with somebody there. M3
+  waits for M1A.
 - The release workflow checks the tag against `pyproject.toml` and `uv.lock`
   separately. Before, it read only the lock, while its message named
   `pyproject.toml`.
