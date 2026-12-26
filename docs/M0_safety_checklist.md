@@ -15,8 +15,8 @@ The factory panel keeps working through all of this.
 
 1. For a moving slide, awning or jack, use the factory control or the coach's own disconnect.
    Unplugging the gateway does not stop a motor that something else started.
-2. Pull the Pi's power. From M1A on, that means the inline fuse on the HAT feed. Skip a clean shutdown
-   if you are in a hurry.
+2. Pull the Pi's power: the 12 V to 5 V converter's input, or its plug in the Pi's USB-C. Skip a clean
+   shutdown if you are in a hurry. TODO(M1B): name the converter's fuse here once M1A is rewritten for it.
 3. To keep the Pi up but stop everything on it: `docker stop $(docker ps -q)`
 4. To cut only the BLE link: **Settings > Devices & services > OneControl > three dots > Disable**.
    The audit in section 6 fails until it is enabled again.

@@ -2,13 +2,17 @@
 
 Bench only. Nothing here touches the coach. Do M1A completely before M1B.
 
+**Exception, the owner's decision on 2026-12-26:** while M1A is rewritten for the converter, M1B bench work may go ahead
+on converter power, with nothing connected to the coach. M3 still waits for M1A.
+
 Date: ____________  Pi OS and kernel (`uname -a`): ____________  HAT revision: ____________
 
 ## Rules for the whole bench
 
 - **One supply only.** The 12 V to 5 V converter feeds the Pi's USB-C, and the HAT runs from the Pi's 5 V header.
-  **Nothing else may feed the 5 V pins.** The 2-CH CAN HAT has no power input of its own.
-- **One vehicle domain.** The HAT's two CAN channels share one isolated ground and supply. Never connect them to two
+  **Nothing else may feed the 5 V pins.** As far as the wiki shows, the 2-CH CAN HAT has no power input of its own.
+- **One vehicle domain.** Treat the HAT's two CAN channels as sharing one isolated ground and supply (assumed, not shown
+  for this board: TODO(M1B), continuity between the two `G` terminals, power off). Never connect them to two
   independent vehicle systems.
 - Set the HAT logic voltage jumper to **3.3 V** (Waveshare wiki). The 5 V position can damage the Pi. Check it before
   every first power-up.
@@ -23,8 +27,8 @@ What we know, and from where:
 
 | Fact | Source |
 | --- | --- |
-| Waveshare 2-CH CAN HAT, SKU 17912 (no plus) | The owner's order. Not the HAT+ (SKU 27338) this page first assumed |
-| 5 V from the Pi's header, no power input of its own; MCP2515; SN65HVD230 or SI65HVD230; isolated | Waveshare wiki |
+| Waveshare 2-CH CAN HAT, SKU 17912 (no plus) | The order's ASIN, which third-party listings give as SKU 17912; no HAT ID EEPROM found; both controllers on SPI0 with interrupts 23 and 25. Not the HAT+ (SKU 27338) this page first assumed, which can be rewired to SPI0. TODO(M1B): copy the name on the silkscreen into "HAT revision" above |
+| 5 V from the Pi's header; MCP2515; SN65HVD230 or SI65HVD230; isolated | Waveshare wiki ("Operating voltage: 5V"). That it has no other power input is our reading of the wiki: check the board in the same TODO |
 | 16 MHz oscillator | Waveshare wiki's config lines. Read the crystal in B1 |
 | SPI0: CAN_0 on CE0 (`spi0.0`), interrupt GPIO 23; CAN_1 on CE1 (`spi0.1`), GPIO 25 | Waveshare wiki. Both controllers found there on the bench Pi, 2026-12-26. Which terminal is which: B1 |
 
@@ -32,10 +36,11 @@ What we know, and from where:
 
 # M1A: Power
 
-**M1A does not fit the bench yet.** It was written for the 2-CH CAN HAT+, whose own regulator feeds the Pi from 7 to
-36 V. The bench has the 2-CH CAN HAT, which has no power input: a 12 V to 5 V converter feeds the Pi's USB-C. TODO(M1B):
-rewrite M1A, and `scripts/bench_power_check.sh`, for that converter (its make and rating are needed). Until then M1A
-cannot pass, and M3 waits for it.
+**Do not carry out A1 to A6 on the 2-CH CAN HAT. Never put supply voltage on any HAT terminal: its only terminals are
+CAN_H, CAN_L and G.** M1A was written for the 2-CH CAN HAT+, whose own regulator feeds the Pi from 7 to 36 V. The bench
+has the 2-CH CAN HAT, which a 12 V to 5 V converter feeds through the Pi's USB-C. TODO(M1B): rewrite M1A, and
+`scripts/bench_power_check.sh`, for that converter (its make and rating are needed). Until then M1A cannot pass, and
+M3 waits for it. The steps below are kept only as the starting point for that rewrite.
 
 Equipment: bench supply with current limit, inline ATC fuse holder with a **3 to 5 A** fuse, multimeter, HAT, Pi.
 
@@ -208,8 +213,8 @@ ip -details link show can0
 
 ### B0. Host files
 
-None of these has run on a Pi yet, so read what each command prints. Run them from the repository folder: do the `git clone`
-in "Command-line tools on the Pi" first.
+These ran on the bench Pi on 2026-12-26 with the 2-CH CAN HAT. Still read what each command prints. Run them from the
+repository folder: do the `git clone` in "Command-line tools on the Pi" first.
 
 1. Create the group and the lock file that the gateway and the host tools share, then log in again:
 
@@ -223,7 +228,7 @@ sudo systemd-tmpfiles --create camp-tender.conf
 - [ ] `ls -l /run/camp-tender/can0.lock` shows group `camp-tender`. If gid 10001 was already taken, stop: the
       container uses that number.
 
-2. Do B1 to find the SPI device behind can0. It looks like `spi<bus>.<chip select>`.
+2. Do B1 first, so that can0 is on the SPI device the files name (`spi0.0` for the 2-CH CAN HAT).
 3. Install the CAN script and service:
 
 ```
@@ -231,15 +236,16 @@ sudo install -m 0755 scripts/can0_listen_only.sh /usr/local/sbin/camp-tender-can
 sudo install -m 0644 host/camp-tender-can0.service /etc/systemd/system/
 ```
 
-4. Set `CAN0_SPI_DEVICE` in `/etc/systemd/system/camp-tender-can0.service`, in place of
-   `TODO_M1B_SPI_DEVICE_OF_CAN_0`. Make the same change in the repository. Then:
+4. Check that `CAN0_SPI_DEVICE` in the unit is what B1 found behind can0. A test keeps it equal to the can0 line in
+   `host/99-can-spi.rules`. For another board, change both in the repository and install them again. Then:
 
 ```
 sudo systemctl daemon-reload && sudo systemctl enable --now camp-tender-can0
 systemctl status camp-tender-can0
 ```
 
-- [ ] The service is active. With the placeholder still in place it fails on purpose and leaves can0 down.
+- [ ] The service is active and can0 shows `LISTEN-ONLY`. If can0 is on another SPI device, the script refuses and
+      leaves can0 down.
 - The installed script is a copy. After any change to `scripts/can0_listen_only.sh`, install it again.
 
 ### Command-line tools on the Pi
@@ -324,8 +330,9 @@ udevadm info -q all -p /sys/class/net/can0
 - [ ] Find which terminal is which: unplug one, send from the Leaf, see which interface goes quiet. **Do not trust the silkscreen
       alone.**
 - [ ] `grep -rnE "TODO[(_]M1B" host scripts` lists every item to fill in. (The TODOs in this page's three-node test and
-      sign-off are not files to fill in and are not listed.) Put the SPI devices in `host/99-can-spi.rules`
-      and install it as `/etc/udev/rules.d/99-can-spi.rules`. Reboot 5 times. The names never swap: ____ / 5
+      sign-off are not files to fill in and are not listed.) Check that `readlink` above matches the devices
+      in `host/99-can-spi.rules`, and install it as `/etc/udev/rules.d/99-can-spi.rules`. Reboot 5 times. The names
+      never swap: ____ / 5 (bench Pi, 2026-12-26, before the connector test: 5 / 5)
 - [ ] Overlay lines finally used: ____________________________
 
 ### B2. Mode

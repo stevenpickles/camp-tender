@@ -118,7 +118,7 @@ What these tests do not cover:
 | X2 | Integrations match the pinned commit, and OneControl is never below v1.0.60 | Manual only | M0 sections 3, 4, 10b | M0, M4 |
 | X3 | The Watchdog's own protection stays on | Manual only | M0 5d and 10b, M2 section 4 | M0, M2, M4 |
 | X4 | Rollback works | Manual only | M0 sections 2, 8 | M0 |
-| X5 | HAT power is within limits | Manual only | M1A | M1A |
+| X5 | The Pi's power is within limits (M1A, to be rewritten for the converter) | Manual only | M1A | M1A |
 | X6 | Correct termination, bench and coach | Manual only | M1B jumper table, M2 section 3 | M1B, M2, M3 |
 | X7 | The two CAN channels never join two vehicle domains | Manual only | M1 bench rules | M1B, M3 |
 | X8 | The factory panel works without the gateway | Manual only | M0 emergency section | M0 to M5 |

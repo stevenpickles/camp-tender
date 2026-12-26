@@ -62,12 +62,12 @@ without `--privileged`. The gateway is Python asyncio.
   systemd to start a root unit, and so turn listen-only off.
 - The cost: it cannot reset the link either. See the limitation under ADR-4.
 - The Pi has no RTC. Safety timing uses the monotonic clock only.
-- Phase 1 CAN: a Waveshare 2-CH CAN HAT (SKU 17912, two MCP2515 on SPI0, isolated). It has no power
-  input of its own and runs from the Pi's 5 V header. On the bench a 12 V to 5 V converter feeds the
-  Pi's USB-C. TODO(M1B): record the converter, its rating and its fuse when M1A is rewritten for it.
+- Phase 1 CAN: a Waveshare 2-CH CAN HAT (SKU 17912, two MCP2515 on SPI0, isolated). As far as the
+  wiki shows, it has no power input of its own and runs from the Pi's 5 V header. On the bench a 12 V
+  to 5 V converter feeds the Pi's USB-C. TODO(M1B): record the converter, its rating and its fuse when M1A is rewritten for it.
   - **One supply only: the converter into USB-C. Nothing else feeds the Pi's 5 V pins.**
-  - Both CAN channels share one isolated ground, so never connect electrically independent vehicle
-    domains to the two ports.
+  - Treat both CAN channels as sharing one isolated ground (assumed for this board, see the M1 bench
+    rules), so never connect electrically independent vehicle domains to the two ports.
   - 120 ohm jumpers on for the bench loopback, off before the HAT goes on the coach. See
     [M1](M1_bench_qualification.md).
 - Leave the blue USB 3.0 ports empty (2.4 GHz noise). Use Ethernet or 5 GHz Wi-Fi.
@@ -258,8 +258,10 @@ reach the driver (verified in source). M1B proves it on the wire.
 ### What has not been proven yet
 
 - The hardware bench test (`pytest -m hil`) has never run.
-- `scripts/can0_listen_only.sh` is only checked as text and by shellcheck. It has never configured a real link.
-- The gateway's check of the CAN mode has only seen `vcan0` and made-up kernel messages, never an MCP2515.
+- `scripts/can0_listen_only.sh` has configured a real MCP2515 on the bench Pi (2026-12-26), on an open bus. Its refusal
+  of a wrong SPI device has not yet fired on hardware.
+- The gateway's mode check has accepted a real listen-only MCP2515 on an open bus (2026-12-26). It has never seen a
+  real one in normal mode, and nothing has crossed that bus yet.
 - The dashboard and templates have not run against real entities.
 
 M1B and M2 close these.
@@ -341,7 +343,7 @@ prove its own silence.
 | Gate | Allows | Record |
 | --- | --- | --- |
 | M0 | Software; BLE telemetry with writes disabled | [M0 checklist](M0_safety_checklist.md) |
-| M1A, M1B | HAT power, then CAN, on the bench only | [M1 bench](M1_bench_qualification.md) |
+| M1A, M1B | Power (rewrite pending for the converter), then CAN, on the bench only | [M1 bench](M1_bench_qualification.md) |
 | M2 | Coach survey and BLE soak. No CAN device connected | [M2 recon sheet](M2_coach_recon_sheet.md) |
 | M3 | Passive capture on the coach bus, listen-only | To be written from M2 results |
 | M4 | Power telemetry | To be written |
