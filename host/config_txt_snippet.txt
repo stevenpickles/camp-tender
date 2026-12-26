@@ -24,13 +24,14 @@
 # name ships in /boot/firmware/overlays on this kernel, and the controllers come
 # up without it, so it is left out.
 
-# Keep can1 above can0, as Waveshare's own page lists them. The kernel names the controllers in the order they are
-# probed, and the later overlay line is probed first. On the bench Pi, can0 first
-# gave can0 on spi0.1 on 5 of 5 boots. udev cannot swap two names that are both
-# taken, so 99-can-spi.rules failed ("File exists"), and camp-tender-can0 waited
-# with can0 down. can1 first gave can0 on spi0.0, the service up and LISTEN-ONLY,
-# on 5 of 5 boots (2026-12-26). The order is what was seen, not a kernel promise:
-# the can0 service checks the SPI device itself and refuses a swap.
+# Keep can1 above can0, as Waveshare's own page lists them. The kernel names the
+# controllers in the order they are probed, and the later overlay line is probed
+# first. On the bench Pi, can0 first gave can0 on spi0.1 on 5 of 5 boots. udev
+# cannot swap two names that are both taken, so 99-can-spi.rules failed ("File
+# exists"), and camp-tender-can0 waited with can0 down. can1 first gave can0 on
+# spi0.0, the service up and LISTEN-ONLY, on 5 of 5 boots (2026-12-26). The order
+# is what was seen, not a kernel promise: the can0 script checks the SPI device
+# itself and is built to refuse a swap (not yet seen to fire on hardware).
 
 dtparam=spi=on
 dtoverlay=mcp2515-can1,oscillator=16000000,interrupt=25
