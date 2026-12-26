@@ -57,7 +57,14 @@ Its web UI is at <http://localhost:18099>, and asks for that token.
 A day passes in 24 minutes. For real time, start it with `MOCK_SPEED=1`. Restarting the `coach` service resets the
 battery and tanks, and the energy meter jumps: forward, or back if you chose a slower speed.
 
+## Open the Watch list
+
+With the tunnel above running, open <http://localhost:18099>. It asks for the token in `data/mock/api_token`. Every page
+from the mock says "Mock data" at the top.
+
 ## Switch a light
+
+Use the buttons on the Watch list, under "Lights and climate".
 
 The mock's gateway (`mock_coach/gateway.py`) is the real code with three additions: it knows the pretend lights' type,
 its allowlist names the two lights, and it has an encoder. Every check in between is the real one. A command goes to the

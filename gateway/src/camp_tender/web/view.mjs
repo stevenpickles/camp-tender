@@ -324,6 +324,7 @@ function ledger(feed, now, commands) {
     position.render('Position', 'status only'),
     other.render('Other readings'),
     system(feed, now, controls),
+    feed.mock && h('p.ro', {}, icon('eye'), 'These readings are pretend. They are not from the camper.'),
     h('p.ro', {}, icon('eye'), controls
       ? 'Only lights can be controlled here. The rest is status.'
       : 'This screen reads the coach. It does not control it.'),
@@ -334,7 +335,7 @@ function ledger(feed, now, commands) {
 export function screen(feed, now, commands) {
   return [
     h('header.top', {}, h('div.brand', {}, 'camp-tender', h('span', {}, 'Watch list')),
-      connection(feed, now)),
+      h('div.topr', {}, feed.mock && h('strong.mock', {}, 'Mock data'), connection(feed, now))),
     h('main.body', {},
       h('section.lead', { 'aria-label': 'What needs attention' },
         lead(feed, now), feed.loaded && vitals(feed, now)),

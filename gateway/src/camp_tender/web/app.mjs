@@ -228,6 +228,7 @@ $('screen').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-light]');
   if (!button || button.getAttribute('aria-disabled') === 'true') return;
   session?.commands.request(button.dataset.light, button.dataset.action);
+  render(); // now, not at the next frame: a tap must be seen at once
 });
 
 for (const button of document.querySelectorAll('[data-theme-choice]')) {

@@ -59,6 +59,9 @@ class _Server(uvicorn.Server):
 class Gateway:
     """The wired-up parts of one process."""
 
+    mock = False
+    """True if the readings are pretend. Every client is told, and must say so on screen."""
+
     def __init__(self, settings: Settings, allowlist: tuple[AllowlistEntry, ...]) -> None:
         self._settings = settings
         self.store = StateStore()
@@ -137,6 +140,7 @@ class Gateway:
             gatekeeper=self.gatekeeper,
             command_driver=self.can,
             token=settings.api_token.get_secret_value(),
+            mock=self.mock,
         )
 
     def _make_inventory(self) -> NodeInventory:

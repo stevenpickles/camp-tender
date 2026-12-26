@@ -109,3 +109,11 @@ test('the clock counts time asleep, and never runs back with the wall clock', ()
   mono += 10; wall += GAP_MS; // a small correction is not sleep
   assert.equal(clock(), before + 20);
 });
+
+test('only an explicit flag says that the data is pretend, and it follows the gateway', () => {
+  assert.equal(liveFeed().mock, false);
+  const feed = liveFeed({}, { mock: true });
+  assert.equal(feed.mock, true);
+  feed.receive(heartbeat(10, { mock: false }), 0);
+  assert.equal(feed.mock, false);
+});

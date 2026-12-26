@@ -176,6 +176,7 @@ def create_app(
     gatekeeper: Gatekeeper,
     command_driver: CommandDriver | None,
     token: str,
+    mock: bool = False,
     clock: Callable[[], float] = time.monotonic,
     heartbeat_s: float = HEARTBEAT_S,
     auth_timeout_s: float = AUTH_TIMEOUT_S,
@@ -188,6 +189,7 @@ def create_app(
     def _command_state() -> dict[str, Any]:
         reason = gatekeeper.inhibit_reason
         return {
+            "mock": mock,
             "commands_inhibited": reason is not None,
             "inhibit_reason": reason,
             "commands_available": command_driver is not None and command_driver.can_transmit,

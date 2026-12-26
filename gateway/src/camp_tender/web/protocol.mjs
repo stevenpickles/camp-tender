@@ -146,6 +146,7 @@ export class Feed {
 
   /** A missing key means no control. Only an explicit "not inhibited" counts as one. */
   setCommandState(message) {
+    this.mock = message.mock === true;
     this.controls = isObject(message.controls) ? message.controls : {};
     this.commandsAvailable = message.commands_available === true;
     this.commandsInhibited = message.commands_inhibited !== false;

@@ -172,12 +172,14 @@ def mock_gateway_problems(source: str) -> list[str]:
         if isinstance(node, ast.ClassDef):
             methods = {f.name for f in node.body if isinstance(f, ast.FunctionDef)}
             extra = methods - allowed.get(node.name, set())
-            if (
-                node.name not in allowed
-                or extra
-                or len(methods) != len(node.body) - (ast.get_docstring(node) is not None)
-            ):
-                found.append(f"class {node.name} has more than parts: {sorted(extra)}")
+            rest = [
+                ast.unparse(part)
+                for part in node.body
+                if not isinstance(part, ast.FunctionDef)
+                and not (isinstance(part, ast.Expr) and isinstance(part.value, ast.Constant))
+            ]
+            if node.name not in allowed or extra or rest not in ([], ["mock = True"]):
+                found.append(f"class {node.name} has more than parts: {sorted(extra)} {rest}")
     return found
 
 
