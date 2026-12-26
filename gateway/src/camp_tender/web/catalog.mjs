@@ -46,7 +46,8 @@ export const SHORE_LEGS = ['shore.l1.power', 'shore.l2.power'];
 export const OUTPUT_LEGS = ['gx.ac_out.l1.power', 'gx.ac_out.l2.power'];
 
 /* A missing one of these is an exception even if nothing has ever mentioned it. A coach that
-   does not have it says so in NOT_FITTED, and then there is no record. For the rest, a value that was never seen reads as "not
+   does not have it says so in NOT_FITTED, and then there is no record. Add the first part of
+   any new kind of reading here if its absence matters. For the rest, a value that was never seen reads as "not
    available yet": on the real coach most of them have no read-only source (ADR-6). */
 const EXPECTED = /^(tank|shore|gx|solar)\./;
 export const isExpected = (id) => EXPECTED.test(id);

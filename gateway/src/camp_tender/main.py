@@ -138,6 +138,14 @@ class Gateway:
                 fields=ha_fields,
             )
 
+        # Down until its driver says otherwise. Without this, a source would not be listed until
+        # its first connection ended, which takes a silent GX a minute, and nothing would warn.
+        expected = [Source.IDS_CAN] if self.can else []
+        expected += [Source.GX] if self.gx else []
+        expected += {f.source for f in ha_fields} if self.ha else []
+        for source in expected:
+            self.store.set_link(source, False)
+
         self.publisher: MqttPublisher | None = None
         if settings.mqtt_enabled:
             self.publisher = MqttPublisher(

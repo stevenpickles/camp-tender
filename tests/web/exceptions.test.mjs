@@ -167,6 +167,12 @@ test('what nothing ever mentioned is an exception too, and says what to check', 
   assert.match(verdict(seen, 0).title, /sensor not reporting$/, 'its name was right');
 });
 
+test('a source that has not connected yet is an exception from the start', () => {
+  const down = { connected: false, quality: null };
+  const unreported = each('gx.', (r) => record(r.logical_device_id, null, { source: 'gx', reported: false }));
+  assert.deepEqual(keys(liveFeed(unreported, { sources: { gx: down } })), ['source:gx:dead']);
+});
+
 test('equipment that exists but has no reading is missed, unless nothing ever mentioned it', () => {
   assert.deepEqual(keys(liveFeed(gone('climate.furnace', true))), ['field:climate.furnace:missing']);
   assert.deepEqual(keys(liveFeed(gone('climate.furnace', false))), []);

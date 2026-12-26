@@ -94,6 +94,11 @@ test('why a value is missing', () => {
   // The coach bus is connected and decodes nothing yet: it provides nothing, and is no fault.
   assert.equal(lost('tank.fresh', { sources: { ids_can: WAITING, ble: SILENT } }), 'source');
   assert.equal(whyMissing(liveFeed({ 'solar.power': null }), 'solar.power'), 'later');
+  // Its source is not even listed any more, but this browser saw the reading.
+  const absent = liveFeed({ 'gx.battery.soc': record('gx.battery.soc', null, { source: 'gx' }) },
+    { seen: [['gx.battery.soc', 'gx']] });
+  delete absent.sources.gx;
+  assert.equal(whyMissing(absent, 'gx.battery.soc'), 'failed');
 });
 
 test('a field that drops out waits for the health of its source, then counts', () => {

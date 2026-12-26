@@ -362,6 +362,20 @@ def test_it_is_off_by_default_and_needs_the_broker() -> None:
         settings(CAMP_TENDER_HA_READINGS_ENABLED="true")
 
 
+def test_every_configured_source_is_listed_as_down_from_the_start() -> None:
+    """Else the UI could say "All normal" until the first connection attempt has failed."""
+    on = {"CAMP_TENDER_HA_READINGS_ENABLED": "true", "CAMP_TENDER_MQTT_ENABLED": "true"}
+    down = {
+        source: (status.connected, status.quality)
+        for source, status in Gateway(settings(**on), ()).store.sources().items()
+    }
+    assert down == dict.fromkeys((Source.BLE, Source.GX, Source.WATCHDOG), (False, None))
+    without = Gateway(settings(**on, CAMP_TENDER_NOT_FITTED="shore"), ()).store.sources()
+    assert Source.WATCHDOG not in without
+    with_can = Gateway(settings(CAMP_TENDER_CAN_ENABLED="true"), ()).store.sources()
+    assert with_can[Source.IDS_CAN].connected is False
+
+
 def test_what_is_not_fitted_has_no_record_and_no_source() -> None:
     on = {"CAMP_TENDER_HA_READINGS_ENABLED": "true", "CAMP_TENDER_MQTT_ENABLED": "true"}
     gateway = Gateway(settings(**on, CAMP_TENDER_NOT_FITTED="shore, tank.grey_2,solar.power"), ())
@@ -385,6 +399,7 @@ async def test_the_gateway_takes_the_readings_and_does_not_send_them_back() -> N
     assert gateway.ha is not None
     assert gateway.publisher is not None
     body = json.dumps({TANK: {"value": 80, "age": 0}, VOLTS: {"value": 120.5, "age": 0}})
+    gateway.ha._set_link(True)
     gateway.ha.handle_message(READINGS_TOPIC, body, retained=False)
     record = gateway.store.get(TANK)
     assert record is not None
