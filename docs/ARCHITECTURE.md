@@ -282,7 +282,29 @@ API as every other client. There is no second front end with its own rules. The 
 privileges: the gatekeeper decides.
 
 Clients mark data stale after 3 s without a message and disconnected after 10 s. A client that
-detects a gap in revisions asks for a new snapshot.
+detects a gap in revisions asks for a new snapshot. This UI does so by reconnecting.
+
+The UI is the **Watch list** design, chosen by the owner on 2026-12-26: one sentence says whether
+anything is wrong, then exceptions, six main figures, and a list of every reading.
+
+- **Files.** Plain HTML, CSS and JavaScript modules in `gateway/src/camp_tender/web/`, with no
+  framework, no build step and nothing from another host. The gateway serves them at `/`.
+- **Without a token.** Those files, and no others, are open to read: they hold no secrets, and a
+  browser cannot send a token for a page it is opening. The list is fixed in `web_ui.py`. A
+  Content-Security-Policy lets only these files run and lets them talk only to the gateway.
+- **The token** is typed once. It goes in the `Authorization` header and in the WebSocket's first
+  message, never in a URL. It is forgotten with the tab, unless the user has it remembered.
+- **Exceptions.** One dead source is one exception, not one for each of its readings. Warning levels
+  are in `web/limits.mjs`. They are design choices, not facts about this coach.
+- **"Not available yet".** The API does not say whether a missing value ever existed. So a missing
+  tank, shore, solar or GX reading is always an exception while the gateway has a record for it. Any
+  other one is an exception only if this browser has seen it work. Signing out forgets what it saw.
+- **Light requests.** A button appears only for a `light.` ID that the gateway offers. One tap makes
+  one attempt. The screen says "Confirmed" only when telemetry reports the change, and "Not
+  confirmed" after 10 s without it. Nothing is retried, and nothing survives a lost link or a reload.
+
+The API still listens on `127.0.0.1` over plain HTTP. On a network, anyone who can listen could read
+the token. **Opening it to phones is a separate decision, not made yet.**
 
 ## ADR-6: Native power protocols
 

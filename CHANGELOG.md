@@ -21,6 +21,10 @@ Notable changes to camp-tender. The format follows
   each source.
 - The "Shore power data stale" warning also needs a value to have changed within
   10 s, because a stalled Watchdog integration repeats its last values.
+- A web UI, the Watch list, served by the gateway at `/` for phones and a wall
+  display. It leads with whether anything is wrong, works without the internet,
+  and has day and night themes. It has light controls, which stay hidden until
+  the gateway offers them. The API still listens on the Pi only.
 - A mock coach (`mock_coach/`, `docs/MOCK_COACH.md`): the gateway and Home
   Assistant against pretend OneControl, Victron and Watchdog equipment, with ten
   scenarios such as lost shore power or a frozen reading. It has its own Compose

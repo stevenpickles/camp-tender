@@ -30,9 +30,18 @@ encoder is deliberately unimplemented, so this version cannot operate equipment.
 - [Test traceability](docs/test_traceability.md)
 - [Contributing rules](CLAUDE.md) and [releasing](docs/RELEASING.md)
 
+## The web UI
+
+The gateway serves it at `/`, on `127.0.0.1:8099` by default. It asks once for the
+API token. To see it from another computer, use a tunnel:
+`ssh -L 8099:127.0.0.1:8099 <user>@<pi>`, then open <http://localhost:8099>. The
+API is plain HTTP, so opening it to phones on the network is a separate decision
+([ADR-5](docs/ARCHITECTURE.md#adr-5-one-web-ui)).
+
 ## Develop
 
-Needs [uv](https://docs.astral.sh/uv/).
+Needs [uv](https://docs.astral.sh/uv/), and [Node.js](https://nodejs.org) to test
+the web UI's logic. Without Node those tests skip.
 
 ```
 uv sync --locked

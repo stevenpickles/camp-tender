@@ -18,11 +18,13 @@ Each name was checked against the suite, and its test read. Put `test_` in front
 | **gx** | `tests/unit/test_victron_gx.py` |
 | **ha** | `tests/unit/test_home_assistant.py` |
 | **arch** | `tests/unit/test_architecture.py` |
+| **web** | `tests/unit/test_web.py`. It runs `tests/web/*.test.mjs` with Node: the suite is in brackets, its tests in quotes |
 | **mock** | `tests/unit/test_mock_coach.py` |
 | **cli** | `tests/unit/test_cli.py` |
 | **api** | `tests/integration/test_api.py` |
 | **main** | `tests/integration/test_main.py` |
 | **ws** | `tests/integration/test_ws.py` |
+| **webui** | `tests/integration/test_web_ui.py` |
 | **broker** | `tests/integration/test_mqtt_broker.py` |
 | **image** | `tests/integration/test_gateway_image.py` |
 | **vcan** | `tests/integration/test_vcan.py` |
@@ -30,6 +32,8 @@ Each name was checked against the suite, and its test read. Put `test_` in front
 
 What these tests do not cover:
 
+- **web** `web_logic` needs Node, and skips without it. CI fails instead. No test opens a browser: the drawing in
+  `view.mjs` and `app.mjs` was checked by eye against the mock coach.
 - **vcan** tests need Linux with `vcan0`. **broker**, **image** and two of the D-Bus proxy (B16) tests need Docker (`pytest -m docker`). CI runs them all; elsewhere they skip.
 - **image** starts the gateway container without a network, so it has no `can0` and no broker.
 - Bus-off, overruns and wrong CAN modes are simulated, by a fake controller state, fake error frames and made-up kernel messages. No test here has touched an MCP2515.
@@ -114,6 +118,13 @@ What these tests do not cover:
 | I11 | The shipped container starts locked down, reports its health truthfully and stops cleanly | **image** `the_image_starts_locked_down_and_serves_the_api`, `the_health_check_fails_when_the_api_does_not_answer`, `docker_stop_ends_it_cleanly` | M1B | M0, M1B |
 | I12 | Home Assistant can only pass on readings: one topic, listed fields, never retained | **ha** `nonsense_and_unknown_names_are_ignored`, `retained_messages_and_other_topics_are_ignored`, `the_automation_sends_every_field_and_only_readings`; **arch** `the_home_assistant_driver_only_reads_one_topic`, `a_wider_home_assistant_driver_is_detected`; **broker** `readings_go_from_home_assistant_to_the_gateway_and_no_other_way` | M2 | M0, M2 |
 | I13 | A frozen or silent Bluetooth source goes stale, then unavailable. OneControl values are vouched for instead, and say so | **ha** `a_frozen_sensor_ages_although_messages_keep_coming`, `silence_from_home_assistant_makes_everything_unavailable`, `shore_ages_by_change_and_onecontrol_sends_no_age`, `a_vouched_value_has_no_age_and_a_measured_one_does` | M2 section 9 for OneControl; M0 section 10e for the Watchdog | M0, M2, M4 |
+| I14 | The web UI's files are the only other open paths. They are a fixed list, readable only, with strict headers | **api** `every_route_needs_the_token`; **webui** `the_page_and_its_files_need_no_token`, `nothing_else_is_open`, `the_files_are_only_readable`, `every_file_has_the_strict_headers` | None | M0 |
+| I15 | The web UI loads nothing from another host, and nothing from the gateway becomes markup | **web** `web_files_stay_local_and_make_no_markup`, `a_bad_web_file_is_detected`; **webui** `every_file_has_the_strict_headers` | None | M0 |
+| I16 | The web UI shows nothing as live without a recent, unbroken feed, and never patches over a gap | **web** `web_logic` (protocol) "a gap, a repeat or a surprise is refused and never patched over", "the link is live, then stale after 3 s, then disconnected after 10 s"; (readings) "no reading is valid while the link is not live"; (link) "messages from before a sleep are not taken for news" | None | M0 |
+| I17 | In the web UI missing is never 0, half of shore power is never a total, and a conflict is never one value | **web** `web_logic` (readings) "missing is never 0", "the shore total needs both legs valid, now", "a conflict has two readings and no value" | None | M0 |
+| I18 | A dead tank sensor raises an exception, also after a reload. What was never available does not. One dead source is one exception | **web** `web_logic` (exceptions) "a dead tank sensor is an exception, also just after a page reload", "what was never available stays calm", "one dead source is one exception, not seven" | M2 | M0, M2 |
+| I19 | The web UI offers control of lights only, one attempt for one tap, and calls it confirmed only from telemetry | **web** `web_logic` (commands) "a control exists only for a light that the gateway lists", "each reason to block a control blocks it alone", "a double tap is one request", "only telemetry confirms", "a break between ticket and command sends nothing"; `only_one_module_can_ask_for_a_command` | M5 | M0, M5 |
+| I20 | The web UI never puts the token in a URL, and keeps it on the device only if asked | **web** `web_logic` (link) "the token goes in the first message and never in the URL", "the token stays on the device only if asked, and clearing takes it everywhere" | None | M0 |
 
 ## Outside this software
 
