@@ -12,7 +12,8 @@ Notable changes to camp-tender. The format follows
   pre-release, a fixed build for a hardware session. Any tag that is neither a
   release nor a candidate is refused. `dev` now carries `X.Y.Z.dev0`.
 - M0 section 1a, the Pi itself: bootloader, no automatic login, rpcbind and
-  CUPS off, Bluetooth unblocked, hardware watchdog, Docker from Debian.
+  CUPS off, Bluetooth unblocked, the Pi's own hardware watchdog, OS updates,
+  Docker from Debian.
 
 ### Changed
 
@@ -22,9 +23,10 @@ Notable changes to camp-tender. The format follows
 
 ### Fixed
 
-- M1 and ADR-8 no longer say the Pi's kernel has `kvaser_usb`. The kernel
-  Raspberry Pi OS ships does not, so the Leaf runs from the Windows PC, and the
-  three-node test cannot run until that is solved.
+- M1 and ADR-8 no longer imply the Pi's kernel has `kvaser_usb`. The source
+  turned it on, but the installed `6.18.65+rpt-rpi-v8` package lacks it, so
+  the Leaf runs from the Windows PC and the three-node test waits for a newer
+  kernel.
 
 ## [0.1.0] - 2026-12-22
 
