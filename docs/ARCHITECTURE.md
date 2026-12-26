@@ -33,9 +33,11 @@ flowchart LR
   S --> WS[REST + WebSocket] --> C[HA, phone, wall display]
   S --> MQ[MQTT, telemetry only] --> C
   BLE[OneControl + Watchdog BLE] --> HA[Home Assistant integrations]
+  HA -->|readings only, one MQTT topic| S
 ```
 
-BLE data stays inside Home Assistant in Phase 1. This package has no BLE driver.
+In Phase 1 the BLE links live in Home Assistant, which passes their readings to the gateway (ADR-6). This package
+has no BLE driver.
 
 ## ADR-1: Direct IDS-CAN tap
 
@@ -128,6 +130,10 @@ Disabling entities stops people, automations and voice from sending commands. It
 A relay ON and a motor FORWARD are the **same frame shape** on IDS-CAN (upstream). Only
 the identity of the target tells them apart. That is why identity checks matter more here
 than frame checks.
+
+**The goal is control from the UI** (the owner, 2026-12-26: "eventually ... all controllable parts of the camper").
+Read-only is where the project is, not where it ends. This table is what the code enforces today. Moving anything out
+of C or D is a separate decision for each kind of equipment, with its own interlocks and review.
 
 **Winter trip rule: control the furnace and tank heaters only from the factory panel.**
 
@@ -288,6 +294,31 @@ converters.
 - After any GX reconnect, all GX values are unavailable until the full publish completes.
 - The solar controller, inverter, shunt and BMS models are not known yet. M2 records them and M4
   decides.
+- OneControl and Watchdog readings over BLE: **passed on by Home Assistant** (the owner's decision,
+  2026-12-26), so that the gateway can serve every value to the UI. Home Assistant publishes one
+  message every 2 s to `camp-tender-ha/readings`; the gateway subscribes to that topic alone.
+  - Readings only. No command travels over MQTT in either direction, and the gatekeeper never looks
+    at these values.
+  - The alternative was for the gateway to read Home Assistant's API. That needs an access token,
+    which could also operate equipment.
+  - **Watchdog readings age by change.** Their age is the time since any of them last changed. The time
+    since the last report would not do: with a stalled link the integration repeats its last values
+    every 30 s (upstream, v0.14.0). For up to 6 s after a reconnect that brings back old values, those
+    can still look fresh. TODO(M4): force a stall and time it (M0 section 10e).
+  - **OneControl values have no known age.** They change too rarely, so the integration's "Data Healthy"
+    sensor vouches for them, and clients are told so (`vouched`). It takes 15 s to 30 s to notice a dead
+    link (upstream, v1.0.62), so with the 2 s period they can stay valid for up to about 37 s after it
+    dies. One frozen value on a working link is not noticed at all. TODO(M2): time the first and look
+    for the second (M2 section 9).
+  - **Some have no read-only source.** In v1.0.62 lights, the water pump, water heater, furnace and air
+    conditioner exist only as writable entities, which M0 disables. Those readings stay unavailable on
+    the coach until IDS-CAN decoding or a decision about control provides them. **Never enable a
+    writable entity to get a reading.** The mock coach provides all of them, so it shows more than the
+    coach will.
+  - `position.` readings may say what a slide or awning is doing ("opening") rather than where it is.
+    M2 records the words.
+  - It is off until `CAMP_TENDER_HA_READINGS_ENABLED` is set, after M2 fills in the entity IDs (M0
+    section 9).
 
 ## ADR-7: One owner for each value
 
@@ -304,6 +335,11 @@ only while the primary is not valid.
 | Solar | MPPT | GX |
 | Generator running | Dedicated status input | GX |
 | Tanks | IDS-CAN | BLE |
+| Water pump, water heater, climate on or off | IDS-CAN | BLE |
+| Slide, awning and leveling status | IDS-CAN | BLE |
+
+OneControl's own battery voltage and generator state are kept apart, as `onecontrol.` fields, because
+this table gives those values to other sources.
 
 ### Freshness
 
@@ -312,13 +348,20 @@ only while the primary is not valid.
 | 1 s or faster | more than 3 s | more than 10 s |
 | Slower than 1 s | more than 3 missed periods | more than 10 missed periods |
 
+The period is that of the messages which reach the gateway. The Watchdog measures every second, but Home Assistant
+passes its readings on every 2 s, so here they are stale after 6 s and unavailable after 20 s. Home Assistant's own
+warning comes at 10 s.
+
 ### Invariants
 
 - A missing, null or timed-out value is `unavailable` with no value. It is **never `0`**. An empty
   tank and a dead sensor must not look the same.
 - Total shore power is reported only when L1 and L2 are both valid.
 - A value restored after a restart is stale until a live reading confirms it.
-- Two valid sources that disagree produce `conflict`, not a guess or an average.
+- Two valid sources that disagree produce `conflict`, not a guess or an average. The record names both
+  readings.
+- Clients get each value's age, or are told that nobody knows it, and each source's health, so that a dead source and a dead sensor can
+  be told apart.
 - Every record carries its boot ID, epochs and revision. A client can tell a restart from a gap.
 - A requested value is never shown as the actual value.
 - MQTT is never retained and always QoS 0, so a broker cannot serve an old reading as current.

@@ -67,7 +67,7 @@ Without a name it prints the current one. `normal` puts everything right.
 | --- | --- | --- |
 | `shore-lost` | Shore power fails | The Watchdog, which it powers, is unavailable. The battery discharges |
 | `watchdog-gone` | Its Bluetooth link drops | Shore values unavailable, and the stale warning |
-| `watchdog-frozen` | It stays "online" but stops reporting | The old value stays, **and the stale warning appears** within about 15 s |
+| `watchdog-frozen` | It stays "online" but repeats its last values, as the real integration does | The old value stays, **and the stale warning appears** within about 15 s |
 | `onecontrol-gone` | Both ways to OneControl fail at once: the Bluetooth link and the CAN nodes. On the coach they can fail separately | Coach values unavailable, and the stale warning |
 | `tank-sensor-failed` | The fresh tank reports nothing | Unknown, never 0 |
 | `gx-battery-invalid` | The GX reports the battery as invalid | Battery values unavailable, never 0. Solar carries on |
@@ -75,7 +75,12 @@ Without a name it prints the current one. `normal` puts everything right.
 | `can-silent` | No node announces itself | The gateway drops its 10 nodes (`inventory_epoch` changes) |
 | `can-address-swap` | A motor announces itself at a light's address | `inventory_epoch` changes, so a command formed before is refused |
 
-The last two are visible only in the gateway's API: it does not publish CAN data until M3 confirms the frames.
+The gateway gets the Bluetooth readings too, passed on by Home Assistant, so its API shows the same faults.
+
+The last two are visible only in that API: it does not publish CAN data until M3 confirms the frames.
+
+After updating the mock, stop it and delete `data/mock/homeassistant` before starting it again: Home Assistant keeps the
+entity IDs it first gave.
 
 ## Stop it
 

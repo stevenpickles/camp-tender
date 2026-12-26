@@ -23,6 +23,12 @@ import uvicorn
 from camp_tender.api import MAX_MESSAGE_BYTES, create_app
 from camp_tender.config import ConfigError, Settings, load_allowlist
 from camp_tender.drivers.base import Sample
+from camp_tender.drivers.home_assistant import (
+    HA_FIELDS,
+    PERIOD_S,
+    HomeAssistantDriver,
+    readings_client_factory,
+)
 from camp_tender.drivers.ids_can import IdsCanDriver, SocketCanBus
 from camp_tender.drivers.victron_gx import (
     GX_FIELDS,
@@ -98,9 +104,30 @@ class Gateway:
                 on_link=self._on_link,
             )
 
+        password = settings.mqtt_password
+        self.ha: HomeAssistantDriver | None = None
+        if settings.ha_readings_enabled:
+            for reading in HA_FIELDS:
+                primary = reading.primary or reading.source
+                self.store.register(
+                    reading.logical_device_id,
+                    primary=primary,
+                    secondary=None if primary is reading.source else reading.source,
+                    period_s=PERIOD_S,
+                )
+            self.ha = HomeAssistantDriver(
+                client_factory=readings_client_factory(
+                    settings.mqtt_host,
+                    settings.mqtt_port,
+                    username=settings.mqtt_username,
+                    password=password.get_secret_value() if password else None,
+                ),
+                sink=self._on_sample,
+                on_link=self._on_link,
+            )
+
         self.publisher: MqttPublisher | None = None
         if settings.mqtt_enabled:
-            password = settings.mqtt_password
             self.publisher = MqttPublisher(
                 store=self.store,
                 client_factory=publish_client_factory(
@@ -112,6 +139,7 @@ class Gateway:
                 ),
                 prefix=settings.mqtt_topic_prefix,
                 entities=entities,
+                skip=[f.logical_device_id for f in HA_FIELDS] if self.ha else (),
             )
 
         self.app = create_app(
@@ -143,6 +171,11 @@ class Gateway:
         if self.gx is not None:
             drivers.append(
                 asyncio.create_task(self._run_telemetry("GX", self.gx.run, Source.GX), name="gx")
+            )
+        if self.ha is not None:
+            # It takes its own links down whenever it stops.
+            drivers.append(
+                asyncio.create_task(self._run_telemetry("Home Assistant", self.ha.run), name="ha")
             )
         if self.publisher is not None:
             drivers.append(

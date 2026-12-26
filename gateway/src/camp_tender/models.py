@@ -65,6 +65,13 @@ class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class Candidate(Frozen):
+    """What one source says, while two valid sources disagree."""
+
+    source: Source
+    value: StateValue
+
+
 class StateRecord(Frozen):
     """One field of one logical device, as clients see it."""
 
@@ -83,6 +90,10 @@ class StateRecord(Frozen):
     last_change_monotonic: float | None = None
     pending_command_id: UUID | None = None
     requested_value: StateValue | None = None
+    vouched: bool = False
+    """The value's age is not known, only that its source called it current."""
+    candidates: tuple[Candidate, ...] = ()
+    """Both readings, primary first. Only a conflict has any."""
 
     @model_validator(mode="after")
     def _absent_is_not_valid(self) -> Self:
@@ -90,6 +101,8 @@ class StateRecord(Frozen):
             raise ValueError("a valid record needs a value")
         if self.quality is Quality.UNAVAILABLE and self.value is not None:
             raise ValueError("an unavailable record must not carry a value")
+        if (self.quality is Quality.CONFLICT) != (len(self.candidates) == 2):
+            raise ValueError("a conflict, and nothing else, names its two readings")
         return self
 
 

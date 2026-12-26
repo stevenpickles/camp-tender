@@ -14,6 +14,13 @@ Notable changes to camp-tender. The format follows
 - M0 section 1a, the Pi itself: bootloader, no automatic login, rpcbind and
   CUPS off, Bluetooth unblocked, the Pi's own hardware watchdog, OS updates,
   Docker from Debian.
+- Home Assistant passes its OneControl and Watchdog readings to the gateway, over
+  one MQTT topic. A frozen Watchdog still goes stale. Off by default. An existing
+  `configs/mosquitto/acl` needs two new lines from `acl.example`.
+- The API sends each value's age, both readings of a conflict, and the health of
+  each source.
+- The "Shore power data stale" warning also needs a value to have changed within
+  10 s, because a stalled Watchdog integration repeats its last values.
 - A mock coach (`mock_coach/`, `docs/MOCK_COACH.md`): the gateway and Home
   Assistant against pretend OneControl, Victron and Watchdog equipment, with ten
   scenarios such as lost shore power or a frozen reading. It has its own Compose

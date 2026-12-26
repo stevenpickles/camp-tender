@@ -186,6 +186,10 @@ Start: ____________  End: ____________
 - [ ] Bluetooth recovers through the D-Bus filter. Once, during the soak, run
       `sudo systemctl restart camp-tender-dbus-proxy` and time how long the integration takes to come back: ______.
       If it does not, restart Home Assistant and write it down: ____________
+- [ ] The gateway's view, if it runs. Break the OneControl link once, by moving the Pi out of range. Its tank readings turn
+      unavailable after ______ s (up to about 37 s is expected), and never show 0.
+- [ ] Look for a frozen value: compare a tank with the panel before and after it really changes. Did Home Assistant
+      follow? ☐ yes ☐ no. Time taken: ______
 - [ ] OCTP worked normally all through the soak. Notes: ____________
 - [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py --only ha_onecontrol`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
 
@@ -205,6 +209,12 @@ Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them
 | Slide states | | | ☐ |
 | Awning states | | | ☐ |
 | Generator state | | | ☐ |
+| Leveling state | | | ☐ |
+| Interior lights, awning light (state) | | | ☐ |
+| Air conditioner, furnace (state) | | | ☐ |
+| Water pump, water heater (state) | | | ☐ |
+
+One that has no read-only entity: write "none". Its writable entity stays disabled all the same.
 
 The Watchdog's IDs (shore voltage and current, error code, Neutral Detection) are filled in at M4, in M0 section 10d.
 Leave them out here: they do not exist yet.

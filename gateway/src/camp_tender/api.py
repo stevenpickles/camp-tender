@@ -146,8 +146,13 @@ def _denied(exc: CommandDenied) -> JSONResponse:
     return _error(status, exc.reason.value, exc.detail)
 
 
-def _body(state: Snapshot | Delta) -> dict[str, Any]:
-    return state.model_dump(mode="json", exclude={"records": {"__all__": _INTERNAL}})
+def _body(state: Snapshot | Delta, store: StateStore) -> dict[str, Any]:
+    body = state.model_dump(mode="json", exclude={"records": {"__all__": _INTERNAL}})
+    for shown, record in zip(body["records"], state.records, strict=True):
+        # As of now. A client adds the time since the message, by its own clock.
+        age = store.age_s(record)
+        shown["age_ms"] = None if age is None else round(age * 1000)
+    return body
 
 
 def _requested(command: CommandRequest) -> StateValue:
@@ -179,8 +184,11 @@ def create_app(
         reason = gatekeeper.inhibit_reason
         return {"commands_inhibited": reason is not None, "inhibit_reason": reason}
 
+    def _source_state() -> dict[str, Any]:
+        return {"sources": {s.value: x.model_dump(mode="json") for s, x in store.sources().items()}}
+
     def _snapshot_body() -> dict[str, Any]:
-        return {**_body(store.snapshot()), **_inhibit_state()}
+        return {**_body(store.snapshot(), store), **_inhibit_state(), **_source_state()}
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -403,8 +411,13 @@ def create_app(
                 if loop.time() >= next_beat:
                     next_beat = loop.time() + heartbeat_s
                     store.age()
-                    # Repeated here because it can change after hello, with no state delta.
-                    beat = {"boot_id": store.boot_id, "revision": revision, **_inhibit_state()}
+                    # Repeated here because they can change after hello, with no state delta.
+                    beat = {
+                        "boot_id": store.boot_id,
+                        "revision": revision,
+                        **_inhibit_state(),
+                        **_source_state(),
+                    }
                     await _send(websocket, "heartbeat", beat)
                 try:
                     async with asyncio.timeout_at(next_beat):
@@ -419,7 +432,7 @@ def create_app(
                     await _send(websocket, "snapshot", current)
                     revision = current["revision"]
                     continue
-                await _send(websocket, "delta", _body(delta))
+                await _send(websocket, "delta", _body(delta, store))
                 revision = delta.revision
 
     async def _close(websocket: WebSocket, code: int) -> None:

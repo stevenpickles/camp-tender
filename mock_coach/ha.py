@@ -4,8 +4,8 @@ On the coach these come from two Bluetooth integrations, which cannot be mocked 
 inventing their radio protocols. So the mock starts one step later, with the entities, made
 through MQTT discovery. It says nothing about whether the integrations work.
 
-The entities that configs/homeassistant uses have its ``todo_m2_`` placeholder IDs, so the
-real templates and dashboard run unchanged. All are read-only: ``sensor`` and
+They have the ``todo_m2_`` placeholder IDs that configs/homeassistant uses, so the real
+templates, automation and dashboard run unchanged. All are read-only: ``sensor`` and
 ``binary_sensor`` are the only kinds there are.
 """
 
@@ -31,21 +31,18 @@ class Entity:
     unit: str | None = None
     device_class: str | None = None
     kind: Literal["sensor", "binary_sensor"] = "sensor"
-    placeholder: bool = False
-    """True if configs/homeassistant refers to it by a ``todo_m2_`` ID."""
 
     @property
     def entity_id(self) -> str:
-        prefix = "todo_m2" if self.placeholder else "mock"
-        return f"{self.kind}.{prefix}_{self.device}_{self.field}"
+        return f"{self.kind}.todo_m2_{self.device}_{self.field}"
 
 
 def _watchdog(field: str, name: str, unit: str, device_class: str) -> Entity:
-    return Entity("watchdog", field, name, unit, device_class, placeholder=True)
+    return Entity("watchdog", field, name, unit, device_class)
 
 
 def _tank(field: str, name: str) -> Entity:
-    return Entity("onecontrol", field, name, "%", placeholder=True)
+    return Entity("onecontrol", field, name, "%")
 
 
 ENTITIES = (
@@ -56,19 +53,19 @@ ENTITIES = (
     _watchdog("current_line_2", "Current line 2", "A", "current"),
     _watchdog("power_line_2", "Power line 2", "W", "power"),
     _watchdog("energy", "Energy", "kWh", "energy"),
-    Entity("onecontrol", "system_voltage", "System voltage", "V", "voltage", placeholder=True),
+    Entity("onecontrol", "system_voltage", "System voltage", "V", "voltage"),
     _tank("fresh_tank", "Fresh tank"),
     _tank("grey_tank_1", "Grey tank 1"),
     _tank("grey_tank_2", "Grey tank 2"),
     _tank("black_tank", "Black tank"),
-    Entity("onecontrol", "data_healthy", "Data healthy", kind="binary_sensor", placeholder=True),
+    Entity("onecontrol", "data_healthy", "Data healthy", kind="binary_sensor"),
     Entity("onecontrol", "interior_lights", "Interior lights", kind="binary_sensor"),
     Entity("onecontrol", "awning_light", "Awning light", kind="binary_sensor"),
     Entity("onecontrol", "water_pump", "Water pump", kind="binary_sensor"),
     Entity("onecontrol", "water_heater", "Water heater", kind="binary_sensor"),
     Entity("onecontrol", "furnace", "Furnace", kind="binary_sensor"),
     Entity("onecontrol", "air_conditioner", "Air conditioner", kind="binary_sensor"),
-    Entity("onecontrol", "generator", "Generator running", kind="binary_sensor"),
+    Entity("onecontrol", "generator", "Generator"),
     Entity("onecontrol", "slide", "Slide"),
     Entity("onecontrol", "awning", "Awning"),
     Entity("onecontrol", "leveling", "Leveling"),
@@ -117,12 +114,12 @@ def discovery() -> list[Message]:
 
 
 def readings(coach: Coach) -> dict[str, dict[str, Value]]:
-    amps = [watts / volts for watts, volts in zip(coach.shore_watts, coach.volts, strict=True)]
-    watchdog: dict[str, Value] = {"energy": round(coach.energy_kwh, 3)}
-    for line in (1, 2):
-        watchdog[f"voltage_line_{line}"] = round(coach.volts[line - 1], 2)
-        watchdog[f"current_line_{line}"] = round(amps[line - 1], 3)
-        watchdog[f"power_line_{line}"] = round(coach.shore_watts[line - 1], 1)
+    meter = coach.meter
+    watchdog: dict[str, Value] = {"energy": round(meter.energy_kwh, 3)}
+    for line, volts, watts in zip((1, 2), meter.volts, meter.watts, strict=True):
+        watchdog[f"voltage_line_{line}"] = round(volts, 2)
+        watchdog[f"current_line_{line}"] = round(watts / volts, 3)
+        watchdog[f"power_line_{line}"] = round(watts, 1)
     failed = coach.scenario is Scenario.TANK_SENSOR_FAILED
     onecontrol: dict[str, Value] = {
         "system_voltage": round(coach.battery_v, 2),
@@ -138,7 +135,7 @@ def readings(coach: Coach) -> dict[str, dict[str, Value]]:
         "water_heater": coach.shore,
         "furnace": coach.hour < 6,
         "air_conditioner": coach.cooling,
-        "generator": False,
+        "generator": "off",
         "slide": "extended",
         "awning": "retracted",
         "leveling": "level",
@@ -157,7 +154,7 @@ def updates(coach: Coach) -> list[Message]:
     messages = []
     for device, reading in readings(coach).items():
         messages.append((availability_topic(device), "offline" if gone[device] else "online"))
-        frozen = device == "watchdog" and scenario is Scenario.WATCHDOG_FROZEN
-        if not gone[device] and not frozen:
+        # A frozen Watchdog is still sent: like the real integration, it repeats itself.
+        if not gone[device]:
             messages.append((state_topic(device), json.dumps(reading)))
     return messages

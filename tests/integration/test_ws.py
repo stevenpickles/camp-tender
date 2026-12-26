@@ -152,7 +152,10 @@ async def caught_up(client: WsClient, store: StateStore) -> None:
     _, state = replay(client.messages)
     snapshot = store.snapshot().model_dump(mode="json")
     assert snapshot["revision"] == store.state_revision
-    # The wire leaves out the monotonic times, which only mean something on the gateway.
+    # The wire leaves out the monotonic times, which only mean something on the gateway, and
+    # adds the age of each value as of its message.
+    for record in state.values():
+        assert (record.pop("age_ms") is None) is (record["value"] is None)
     assert state == {
         record["logical_device_id"]: {k: v for k, v in record.items() if "monotonic" not in k}
         for record in snapshot["records"]
@@ -296,6 +299,37 @@ async def test_hello_and_heartbeat(make_app: Callable[..., FastAPI], app: FastAP
 
     async with WsClient(make_app(heartbeat_s=0.01), header=f"Bearer {TOKEN}") as fast:
         await until(lambda: len(fast.of("heartbeat")) >= 3)
+
+
+async def test_ages_and_source_health_are_sent(
+    app: FastAPI, store: StateStore, clock: FakeClock
+) -> None:
+    store.set_link(Source.WATCHDOG, True)
+    change(store, clock, "a", 1.0)
+    clock.advance(2.5)
+    async with WsClient(app, header=f"Bearer {TOKEN}") as client:
+        await until(lambda: client.of("snapshot"))
+        shown = client.of("snapshot")[0]
+        ages = {r["logical_device_id"]: r["age_ms"] for r in shown["records"]}
+        assert ages == {"a": 2500, "b": None, "c": None}
+        assert shown["sources"] == {"watchdog": {"connected": True, "quality": "valid"}}
+        change(store, clock, "b", 2.0)
+        await until(lambda: client.of("delta"))
+        assert client.of("delta")[-1]["records"][0]["age_ms"] == 0
+
+
+async def test_source_health_is_in_the_heartbeat(
+    make_app: Callable[..., FastAPI], store: StateStore
+) -> None:
+    async with WsClient(make_app(heartbeat_s=0.01), header=f"Bearer {TOKEN}") as client:
+        await until(lambda: client.of("heartbeat"))
+        store.set_link(Source.WATCHDOG, False)
+        await until(
+            lambda: (
+                client.of("heartbeat")[-1]["sources"]
+                == {"watchdog": {"connected": False, "quality": None}}
+            )
+        )
 
 
 async def test_inhibit_status_is_in_hello_snapshot_and_heartbeat(

@@ -76,6 +76,9 @@ class Settings(BaseModel):
         default="camp-tender", pattern=r"^[a-z0-9][a-z0-9_-]*(/[a-z0-9_-]+)*$"
     )
 
+    # Readings that Home Assistant passes on, over the same broker and account.
+    ha_readings_enabled: bool = False
+
     can_enabled: bool = False
     can_interface: str = Field(default="can0", pattern=r"^[A-Za-z0-9_-]{1,15}$")
     can_listen_only: bool = True
@@ -104,6 +107,8 @@ class Settings(BaseModel):
                 "CAN_LISTEN_ONLY=false is refused: no verified CAN encoder exists, and "
                 + TRANSMIT_BLOCKER
             )
+        if self.ha_readings_enabled and not self.mqtt_enabled:
+            raise ValueError("HA_READINGS_ENABLED needs MQTT_ENABLED")
         if self.gx_enabled:
             if not self.gx_host or not self.gx_portal_id:
                 raise ValueError("GX_ENABLED needs GX_HOST and GX_PORTAL_ID")

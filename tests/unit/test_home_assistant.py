@@ -1,0 +1,315 @@
+"""Readings passed on by Home Assistant: one topic, honest ages, and nothing invented."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import aiomqtt
+import pytest
+import yaml
+from camp_tender.config import ConfigError, Settings
+from camp_tender.drivers.base import Sample
+from camp_tender.drivers.home_assistant import (
+    HA_FIELDS,
+    MAX_PAYLOAD_BYTES,
+    PERIOD_S,
+    READINGS_TOPIC,
+    HomeAssistantDriver,
+    readings_client_factory,
+)
+from camp_tender.main import Gateway
+from camp_tender.models import Quality, Source
+from camp_tender.state_store import StateStore
+
+from tests.helpers.fakes import FakeClock, Pacer, until
+
+REPO = Path(__file__).resolve().parents[2]
+CONFIGURATION = REPO / "configs" / "homeassistant" / "configuration.yaml"
+VOLTS, TANK, LIGHT, SLIDE = "shore.l1.voltage", "tank.fresh", "light.interior", "position.slide"
+
+
+class FakeBroker:
+    def __init__(self) -> None:
+        self.subscribed: list[tuple[str, int]] = []
+        self.queue: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def subscribe(self, topic: str, qos: int = 0) -> None:
+        self.subscribed.append((topic, qos))
+
+    @property
+    def messages(self) -> AsyncIterator[Any]:
+        return self._messages()
+
+    async def _messages(self) -> AsyncIterator[Any]:
+        while True:
+            item = await self.queue.get()
+            if isinstance(item, Exception):
+                raise item
+            yield item
+
+
+class Bench:
+    def __init__(self) -> None:
+        self.clock = FakeClock()
+        self.pacer = Pacer(self.clock)
+        self.clients: list[FakeBroker] = []
+        self.samples: list[Sample] = []
+        self.links: list[tuple[Source, bool]] = []
+        self.store = StateStore(clock=self.clock)
+        for field in HA_FIELDS:
+            self.store.register(field.logical_device_id, primary=field.source, period_s=PERIOD_S)
+        self.driver = HomeAssistantDriver(
+            client_factory=self._connect,
+            sink=self._on_sample,
+            on_link=self._on_link,
+            clock=self.clock,
+            sleep=self.pacer,
+        )
+
+    @asynccontextmanager
+    async def _connect(self) -> AsyncIterator[FakeBroker]:
+        self.clients.append(FakeBroker())
+        yield self.clients[-1]
+
+    def _on_sample(self, sample: Sample) -> None:
+        self.samples.append(sample)
+        self.store.apply(sample)
+
+    def _on_link(self, source: Source, up: bool) -> None:
+        self.links.append((source, up))
+        self.store.set_link(source, up)
+
+    def say(self, readings: object, *, topic: str = READINGS_TOPIC, retained: bool = False) -> None:
+        payload = readings if isinstance(readings, bytes) else json.dumps(readings).encode()
+        self.driver.handle_message(topic, payload, retained=retained)
+
+    def read(self, name: str) -> tuple[Quality, object]:
+        record = self.store.get(name)
+        assert record is not None
+        return record.quality, record.value
+
+
+GONE = (Quality.UNAVAILABLE, None)
+
+
+@pytest.fixture
+def bench() -> Bench:
+    return Bench()
+
+
+def test_each_kind_of_reading_arrives(bench: Bench) -> None:
+    bench.say(
+        {
+            VOLTS: {"value": 120.5, "age": 0.4},
+            TANK: {"value": 0, "age": 0},
+            LIGHT: {"value": False, "age": 0},
+            SLIDE: {"value": "extended", "age": 0},
+        }
+    )
+    assert bench.read(VOLTS) == (Quality.VALID, 120.5)
+    assert bench.read(TANK) == (Quality.VALID, 0.0), "a real zero stays a zero"
+    assert bench.read(LIGHT) == (Quality.VALID, False)
+    assert bench.read(SLIDE) == (Quality.VALID, "extended")
+
+
+def test_a_frozen_sensor_ages_although_messages_keep_coming(bench: Bench) -> None:
+    qualities = []
+    for second in range(0, 24, 2):
+        bench.say({VOLTS: {"value": 120.5, "age": second}})
+        qualities.append(bench.read(VOLTS)[0])
+        bench.clock.advance(2)
+    assert qualities[:4] == [Quality.VALID] * 4
+    assert qualities[4:11] == [Quality.STALE] * 7
+    assert qualities[11] is Quality.UNAVAILABLE
+
+
+def test_a_vouched_value_has_no_age_and_a_measured_one_does(bench: Bench) -> None:
+    bench.say({VOLTS: {"value": 120.5, "age": 1.5}, TANK: {"value": 80}})
+    tank, volts = bench.store.get(TANK), bench.store.get(VOLTS)
+    assert tank is not None
+    assert volts is not None
+    assert (tank.quality, tank.vouched, bench.store.age_s(tank)) == (Quality.VALID, True, None)
+    assert (volts.quality, volts.vouched, bench.store.age_s(volts)) == (Quality.VALID, False, 1.5)
+    bench.say({TANK: {"value": None}})
+    tank = bench.store.get(TANK)
+    assert tank is not None
+    assert not tank.vouched, "there is nothing left to vouch for"
+
+
+def test_silence_from_home_assistant_makes_everything_unavailable(bench: Bench) -> None:
+    bench.say({VOLTS: {"value": 120.5, "age": 0}, TANK: {"value": 80, "age": 0}})
+    bench.clock.advance(10 * PERIOD_S + 0.1)
+    assert bench.read(VOLTS) == bench.read(TANK) == GONE
+
+
+@pytest.mark.parametrize(
+    ("name", "reading"),
+    [
+        (VOLTS, {"value": None, "age": 0}),
+        (VOLTS, {"value": "120", "age": 0}),
+        (VOLTS, {"value": True, "age": 0}),
+        (VOLTS, {"value": 10**400, "age": 0}),
+        (VOLTS, {"value": 120.5}),
+        (VOLTS, {"value": 120.5, "age": -0.1}),
+        (VOLTS, {"value": 120.5, "age": None}),
+        (VOLTS, {"value": 120.5, "age": True}),
+        (LIGHT, {"value": 1, "age": 0}),
+        (LIGHT, {"value": "on", "age": 0}),
+        (SLIDE, {"value": "", "age": 0}),
+        (SLIDE, {"value": "<b>extended</b>", "age": 0}),
+        (SLIDE, {"value": "x" * 33, "age": 0}),
+        (SLIDE, {"value": 3, "age": 0}),
+    ],
+)
+def test_a_reading_it_cannot_trust_replaces_the_old_one_with_nothing(
+    bench: Bench, name: str, reading: object
+) -> None:
+    good = {VOLTS: 120.5, LIGHT: True, SLIDE: "extended"}[name]
+    bench.say({name: {"value": good, "age": 0}})
+    assert bench.read(name)[0] is Quality.VALID
+    bench.clock.advance(1)
+    bench.say({name: reading})
+    assert bench.read(name) == GONE
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"",
+        b"{",
+        b"[]",
+        b"null",
+        b"[" * 100_000,
+        b"\xff",
+        b'{"shore.l1.voltage": 120.5}',
+        b'{"light.kitchen": {"value": true, "age": 0}}',
+        b'{"gx.battery.soc": {"value": 50, "age": 0}}',
+        b'{"shore.l1.voltage": {"value": NaN, "age": 0}}'.ljust(MAX_PAYLOAD_BYTES + 1),
+    ],
+)
+def test_nonsense_and_unknown_names_are_ignored(bench: Bench, payload: bytes) -> None:
+    bench.say(payload)
+    assert bench.samples == []
+
+
+def test_retained_messages_and_other_topics_are_ignored(bench: Bench) -> None:
+    reading = {VOLTS: {"value": 120.5, "age": 0}}
+    bench.say(reading, retained=True)
+    bench.say(reading, topic="camp-tender-ha/set")
+    assert bench.samples == []
+
+
+async def test_it_reads_one_topic_and_reports_a_lost_connection(bench: Bench) -> None:
+    task = asyncio.create_task(bench.driver.run())
+    try:
+        await until(lambda: bench.clients and bench.clients[0].subscribed)
+        assert bench.clients[0].subscribed == [(READINGS_TOPIC, 0)]
+        await until(lambda: bench.driver.connected)
+        body = json.dumps({VOLTS: {"value": 120.5, "age": 0}, TANK: {"value": 80, "age": 0}})
+        message = SimpleNamespace(topic=READINGS_TOPIC, payload=body.encode(), retain=False)
+        bench.clients[0].queue.put_nowait(message)
+        await until(lambda: bench.read(TANK)[0] is Quality.VALID)
+        bench.clients[0].queue.put_nowait(aiomqtt.MqttError("gone"))
+        await until(lambda: not bench.driver.connected)
+        assert bench.read(VOLTS) == bench.read(TANK) == GONE
+        await bench.pacer.step()
+        await until(lambda: len(bench.clients) == 2 and bench.driver.connected)
+        assert bench.read(VOLTS) == GONE, "nothing is remembered across a reconnect"
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+    assert bench.links[-2:] == [(Source.BLE, False), (Source.WATCHDOG, False)]
+
+
+async def test_the_real_client_starts_clean() -> None:
+    client: Any = readings_client_factory("127.0.0.1", 1883, username="u", password="p")()
+    assert client._client._clean_session is True
+
+
+# --- the parts agree with each other ---
+
+
+def automation() -> dict[str, Any]:
+    # Home Assistant's own tags, such as !include, are not used in this file.
+    document = yaml.safe_load(CONFIGURATION.read_text(encoding="utf-8"))
+    (only,) = document["automation"]
+    assert isinstance(only, dict)
+    return only
+
+
+def test_the_automation_sends_every_field_and_only_readings() -> None:
+    (action,) = automation()["actions"]
+    assert action["action"] == "mqtt.publish"
+    data = action["data"]
+    assert (data["topic"], data["qos"], data["retain"]) == (READINGS_TOPIC, 0, False)
+    sent = re.findall(r"'([a-z0-9_.]+)': 'todo_m2_", data["payload"])
+    assert sorted(sent) == sorted(f.logical_device_id for f in HA_FIELDS)
+    (condition,) = automation()["conditions"]
+    assert "todo_m2_onecontrol_data_healthy" in condition["value_template"]
+    assert automation()["triggers"] == [{"trigger": "time_pattern", "seconds": f"/{PERIOD_S:.0f}"}]
+
+
+def test_shore_ages_by_change_and_onecontrol_sends_no_age() -> None:
+    """A stalled integration repeats its last values, which moves last_reported."""
+    payload = automation()["actions"][0]["data"]["payload"]
+    assert "last_updated" in payload
+    assert "last_reported" not in payload
+    assert payload.count("'age':") == 1
+
+
+def test_the_broker_lets_each_side_do_one_thing_with_the_topic() -> None:
+    text = (REPO / "configs" / "mosquitto" / "acl.example").read_text(encoding="utf-8")
+    user, found = "", []
+    for line in text.splitlines():
+        if line.startswith("user "):
+            user = line.split()[1]
+        elif "camp-tender-ha" in line and not line.startswith("#"):
+            found.append((user, *line.split()[1:]))
+    assert found == [
+        ("camp-tender", "read", READINGS_TOPIC),
+        ("homeassistant", "write", READINGS_TOPIC),
+    ]
+
+
+def settings(**extra: str) -> Settings:
+    env = {"CAMP_TENDER_API_TOKEN": "k7Qm2vXz9LrT4wBn8sYc1dFg", "CAMP_TENDER_GX_ENABLED": "true"}
+    env |= {"CAMP_TENDER_GX_HOST": "gx", "CAMP_TENDER_GX_PORTAL_ID": "p"} | extra
+    return Settings.from_env(env)
+
+
+def test_it_is_off_by_default_and_needs_the_broker() -> None:
+    assert Gateway(settings(), ()).ha is None
+    with pytest.raises(ConfigError, match="HA_READINGS_ENABLED needs MQTT_ENABLED"):
+        settings(CAMP_TENDER_HA_READINGS_ENABLED="true")
+
+
+async def test_the_gateway_takes_the_readings_and_does_not_send_them_back() -> None:
+    on = {"CAMP_TENDER_HA_READINGS_ENABLED": "true", "CAMP_TENDER_MQTT_ENABLED": "true"}
+    gateway = Gateway(settings(**on), ())
+    assert gateway.ha is not None
+    assert gateway.publisher is not None
+    body = json.dumps({TANK: {"value": 80, "age": 0}, VOLTS: {"value": 120.5, "age": 0}})
+    gateway.ha.handle_message(READINGS_TOPIC, body, retained=False)
+    record = gateway.store.get(TANK)
+    assert record is not None
+    assert (record.value, record.source, record.quality) == (80.0, Source.BLE, Quality.VALID)
+
+    topics = []
+
+    class Client:
+        async def publish(
+            self, topic: str, payload: str, qos: int = 0, retain: bool = False
+        ) -> None:
+            topics.append(topic)
+
+    await gateway.publisher.publish_tick(Client())
+    assert "camp-tender/state/gx.battery.soc" in topics
+    assert not any("tank" in topic or "shore" in topic for topic in topics)

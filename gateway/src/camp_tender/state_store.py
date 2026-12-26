@@ -29,7 +29,7 @@ from uuid import UUID
 from pydantic import Field
 
 from camp_tender.drivers.base import Sample
-from camp_tender.models import Frozen, Quality, Source, StateRecord, StateValue
+from camp_tender.models import Candidate, Frozen, Quality, Source, StateRecord, StateValue
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,15 @@ class Snapshot(Frozen):
     connection_epoch: int = Field(ge=0)
     inventory_epoch: int = Field(ge=0)
     records: tuple[StateRecord, ...]
+
+
+class SourceStatus(Frozen):
+    """One source as a whole, so a client can tell a dead source from a dead sensor."""
+
+    connected: bool
+    """Its transport is up. That alone does not mean that it is sending anything."""
+    quality: Quality | None
+    """The best of its readings, or None if it has sent none since it connected."""
 
 
 class Delta(Frozen):
@@ -122,6 +131,7 @@ class _Reading:
     last_valid_rx: float | None
     connection_epoch: int
     inventory_epoch: int
+    vouched: bool
 
 
 @dataclass(slots=True)
@@ -180,6 +190,7 @@ class StateStore:
         self._subscriptions: set[Subscription] = set()
         self._down_at: dict[Source, float] = {}
         self._is_down: set[Source] = set()
+        self._linked: set[Source] = set()
 
     @property
     def boot_id(self) -> str:
@@ -258,6 +269,7 @@ class StateStore:
             last_valid_rx=rx if sample.value is not None else last_valid,
             connection_epoch=self._connection_epoch,
             inventory_epoch=self._inventory_epoch,
+            vouched=sample.vouched,
         )
         tracked.restored = None
         self._refresh([tracked])
@@ -267,13 +279,16 @@ class StateStore:
         """Losing a link drops its readings at once and refuses samples until it is back."""
         if up:
             self._is_down.discard(source)
+            self._linked.add(source)
             return
         self._is_down.add(source)
         self._down_at[source] = self._clock()
         affected = [t for t in self._fields.values() if source in t.owners()]
         for tracked in affected:
             tracked.readings.pop(source, None)
-            tracked.pending = None
+            # Commands travel by the primary source. Another one's link says nothing about them.
+            if source is tracked.primary:
+                tracked.pending = None
         self._refresh(affected)
 
     def set_connection_epoch(self, epoch: int) -> None:
@@ -328,6 +343,27 @@ class StateStore:
             return None
         self._refresh([tracked])
         return tracked.record
+
+    def age_s(self, record: StateRecord) -> float | None:
+        """How old the value in ``record`` is now, or ``None`` if nobody knows."""
+        if record.value is None or record.vouched or record.last_rx_monotonic is None:
+            return None
+        return max(0.0, self._clock() - record.last_rx_monotonic)
+
+    def sources(self) -> dict[Source, SourceStatus]:
+        """Every source that has connected, lost its link or sent something."""
+        now = self._clock()
+        best: dict[Source, Quality] = {}
+        order = (Quality.VALID, Quality.STALE, Quality.UNAVAILABLE)
+        for tracked in self._fields.values():
+            for source, reading in tracked.readings.items():
+                quality = _quality(reading.value, reading.rx, reading.period_s, now)
+                best[source] = min(best.get(source, quality), quality, key=order.index)
+        known = self._linked | self._is_down | best.keys()
+        return {
+            source: SourceStatus(connected=source not in self._is_down, quality=best.get(source))
+            for source in sorted(known)
+        }
 
     def combined_power(self, l1_id: str, l2_id: str) -> float | None:
         """L1 + L2, or ``None`` unless both legs are valid now. Never half of a total."""
@@ -391,6 +427,14 @@ class StateStore:
                 value = tracked.restored[0]
             elif reading is not None:
                 value = reading.value
+        candidates = (
+            tuple(
+                Candidate(source=owner, value=tracked.readings[owner].value)
+                for owner in tracked.owners()
+            )
+            if quality is Quality.CONFLICT
+            else ()
+        )
         changed = type(value) is not type(old.value) or value != old.value
         pending = tracked.pending
         return StateRecord(
@@ -414,6 +458,8 @@ class StateStore:
             last_change_monotonic=now if changed else old.last_change_monotonic,
             pending_command_id=pending[0] if pending else None,
             requested_value=pending[1] if pending else None,
+            vouched=value is not None and reading is not None and reading.vouched,
+            candidates=candidates,
         )
 
     def _resolve(self, tracked: _Tracked, now: float) -> tuple[Source, Quality]:
