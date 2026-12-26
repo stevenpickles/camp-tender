@@ -224,6 +224,15 @@ def test_age_is_the_age_of_the_value_shown(bench: Bench) -> None:
     assert bench.store.age_s(bench.record(L1)) is None
 
 
+def test_reported_tells_a_field_nobody_mentions_from_one_that_is_missing(bench: Bench) -> None:
+    assert bench.record(L1).reported is False
+    bench.feed(L1, None)
+    assert (bench.read(L1), bench.record(L1).reported) == (GONE, True)
+    bench.store.set_link(Source.WATCHDOG, False)
+    assert bench.record(L1).reported is True, "it did exist"
+    assert bench.record(L2).reported is False
+
+
 def test_source_health_tells_a_dead_source_from_a_dead_sensor(bench: Bench) -> None:
     def watchdog() -> tuple[bool, Quality | None]:
         status = bench.store.sources()[Source.WATCHDOG]

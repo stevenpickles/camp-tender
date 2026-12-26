@@ -327,6 +327,9 @@ converters.
 - OneControl and Watchdog readings over BLE: **passed on by Home Assistant** (the owner's decision,
   2026-12-26), so that the gateway can serve every value to the UI. Home Assistant publishes one
   message every 2 s to `camp-tender-ha/readings`; the gateway subscribes to that topic alone.
+  - What Home Assistant has no entity for is left out of the message, and what it has but cannot read is
+    sent as null. So the gateway can say whether a field was ever `reported`, and the UI can tell "not
+    installed" from "broken".
   - Readings only. No command travels over MQTT in either direction, and the gatekeeper never looks
     at these values.
   - The alternative was for the gateway to read Home Assistant's API. That needs an access token,

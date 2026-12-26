@@ -152,3 +152,29 @@ test('the fullest waste tank ignores tanks without a level, and counts them', ()
   assert.equal(fullest.id, 'tank.grey_1');
   assert.deepEqual(unknown.map((tank) => tank.id), ['tank.black']);
 });
+
+test('a tank that this coach does not have is calm, and one that died is not', () => {
+  const missing = (reported) => liveFeed({ 'tank.grey_2': record('tank.grey_2', null, { reported }) });
+  assert.equal(verdict(missing(false), 0).title, 'All normal');
+  assert.equal(verdict(missing(true), 0).title, 'Grey tank 2: sensor not reporting');
+});
+
+test('a tank that this browser saw is missed even if the gateway has restarted since', () => {
+  const feed = liveFeed(
+    { 'tank.fresh': record('tank.fresh', null, { reported: false }) }, { seen: [['tank.fresh', 'ble']] },
+  );
+  assert.equal(verdict(feed, 0).title, 'Fresh tank: sensor not reporting');
+});
+
+const noShore = Object.fromEntries(Object.keys(NORMAL).filter((id) => id.startsWith('shore.'))
+  .map((id) => [id, record(id, null, { source: 'watchdog', reported: false })]));
+const waiting = { connected: true, quality: null };
+
+test('a Watchdog that is not installed is calm, but only while Home Assistant is known to work', () => {
+  const calm = liveFeed(noShore, { sources: { watchdog: waiting } });
+  assert.equal(verdict(calm, 0).title, 'All normal');
+  const homeAssistantDown = liveFeed(noShore, { sources: { watchdog: waiting, ble: waiting } });
+  assert.notEqual(verdict(homeAssistantDown, 0).severity, 'ok');
+  const seen = liveFeed(noShore, { sources: { watchdog: waiting }, seen: [['shore.energy', 'watchdog']] });
+  assert.equal(verdict(seen, 0).title, 'Shore power: no reading');
+});

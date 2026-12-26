@@ -265,6 +265,12 @@ def test_shore_ages_by_change_and_onecontrol_sends_no_age() -> None:
     assert payload.count("'age':") == 1
 
 
+def test_what_home_assistant_does_not_have_is_left_out() -> None:
+    """All four loops, or a tank that this coach lacks would warn forever."""
+    payload = automation()["actions"][0]["data"]["payload"]
+    assert payload.count("{%- set ns.out = ") == payload.count("{%- if s is not none -%}") == 4
+
+
 def test_the_broker_lets_each_side_do_one_thing_with_the_topic() -> None:
     text = (REPO / "configs" / "mosquitto" / "acl.example").read_text(encoding="utf-8")
     user, found = "", []

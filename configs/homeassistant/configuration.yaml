@@ -244,24 +244,30 @@ automation:
             {%- endfor -%}
             {%- for name, entity in shore.items() -%}
               {%- set s = states.sensor[entity] -%}
-              {%- set value = s.state | float(none) if s is not none else none -%}
-              {%- set ns.out = ns.out + [(name, {'value': value, 'age': ns.age})] -%}
+              {%- if s is not none -%}
+                {%- set ns.out = ns.out + [(name, {'value': s.state | float(none), 'age': ns.age})] -%}
+              {%- endif -%}
             {%- endfor -%}
             {%- for name, entity in numbers.items() -%}
               {%- set s = states.sensor[entity] -%}
-              {%- set value = s.state | float(none) if healthy and s is not none else none -%}
-              {%- set ns.out = ns.out + [(name, {'value': value})] -%}
+              {%- if s is not none -%}
+                {%- set value = s.state | float(none) if healthy else none -%}
+                {%- set ns.out = ns.out + [(name, {'value': value})] -%}
+              {%- endif -%}
             {%- endfor -%}
             {%- for name, entity in words.items() -%}
               {%- set s = states.sensor[entity] -%}
-              {%- set known = healthy and s is not none and s.state not in ['unknown', 'unavailable'] -%}
-              {%- set ns.out = ns.out + [(name, {'value': s.state | lower if known else none})] -%}
+              {%- if s is not none -%}
+                {%- set known = healthy and s.state not in ['unknown', 'unavailable'] -%}
+                {%- set ns.out = ns.out + [(name, {'value': s.state | lower if known else none})] -%}
+              {%- endif -%}
             {%- endfor -%}
             {%- for name, entity in flags.items() -%}
               {%- set s = states.binary_sensor[entity] -%}
-              {%- set known = healthy and s is not none -%}
-              {%- set value = {'on': true, 'off': false}.get(s.state) if known else none -%}
-              {%- set ns.out = ns.out + [(name, {'value': value})] -%}
+              {%- if s is not none -%}
+                {%- set value = {'on': true, 'off': false}.get(s.state) if healthy else none -%}
+                {%- set ns.out = ns.out + [(name, {'value': value})] -%}
+              {%- endif -%}
             {%- endfor -%}
             {{ dict(ns.out) | to_json }}
 
