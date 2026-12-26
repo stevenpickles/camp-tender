@@ -151,11 +151,19 @@ Join all three `CAN_H`, all three `CAN_L`, and the grounds as Kvaser's and Waves
 Run the Leaf from a Windows PC with CanKing 7, or on Linux with mainline `kvaser_usb`. Never install CANlib on that Linux
 host. `tests/hil/kvaser_harness.py` needs its explicit bench flag to transmit.
 
-**To run the Leaf from the Pi, first check that the kernel has the driver:** `modinfo kvaser_usb`. **The kernel Raspberry Pi
-OS ships does not have it.** On the bench Pi on 2026-12-26, `6.18.65+rpt-rpi-v8` printed `Module kvaser_usb not found`, and
-`/boot/config-6.18.65+rpt-rpi-v8` says `# CONFIG_CAN_KVASER_USB is not set`. An earlier version of this page said
-`rpi-6.18.y` builds it. That was read from the kernel source configuration, not from an installed kernel, so trust only
-`modinfo` on the Pi you are using. If it is missing, use the Windows PC. Use a black USB 2.0 port.
+**To run the Leaf from the Pi, first check that the kernel has the driver:** `modinfo kvaser_usb`. Only that answer, on
+the Pi you are using, counts.
+
+- The Raspberry Pi kernel source turned it on in `rpi-6.18.y` on 2026-12-21 (`raspberrypi/linux` commit `4f9844d01a`).
+  `rpi-6.12.y` does not have it.
+- **The kernel package on the bench Pi on 2026-12-26, `6.18.65+rpt-rpi-v8`, was built without it.** `modinfo` printed
+  `Module kvaser_usb not found`, and `/boot/config-6.18.65+rpt-rpi-v8` says `# CONFIG_CAN_KVASER_USB is not set`. No
+  newer package was offered that day. A later Raspberry Pi OS kernel package is expected to have it.
+- Get it only from the normal kernel package, with `sudo apt full-upgrade`. Never use `rpi-update`, a module built
+  outside the kernel package, or Kvaser's own Linux drivers or CANlib.
+- A new kernel changes what B2 to B4 qualified. Repeat any of them already done on the old kernel.
+
+If it is missing, use the Windows PC. Use a black USB 2.0 port.
 
 ### Normal mode, and back to listen-only
 
@@ -268,9 +276,10 @@ uv run --locked camp-tenderctl capture captures/test.log --duration 60
   copy anything you want to keep to another computer.
 - **Exit codes.** 0 is good. 1 means frames were lost or traces differ. 2 means bad input or no bus.
 
-**The three-node test needs the Leaf on the Pi, so it cannot run while the Pi's kernel lacks `kvaser_usb`.** With the
-Leaf on the Windows PC, record it as not run, never as a pass. TODO(M1B): decide how the three-node check is made with
-the Leaf on the Windows PC, or get a Pi kernel that has the driver.
+**The three-node test needs the Leaf on the Pi, so it cannot run while the Pi's kernel lacks `kvaser_usb`.** Then leave
+its box below unticked, and write `NOT RUN: no kvaser_usb on <uname -r>` in its Result and in its sign-off row. Never
+record it as a pass. TODO(M1B): once a Raspberry Pi OS kernel package has `kvaser_usb`, install it with
+`sudo apt full-upgrade`, repeat B2 to B4, and run this test.
 
 **The three-node test.** This needs the Leaf plugged into the Pi, `can1` in normal mode and `can0` listen-only. `ip link` shows
 which name the Leaf got, here `can2`. It transmits, so nothing may be connected to the coach. It takes the can0 lock, so
@@ -314,7 +323,8 @@ udevadm info -q all -p /sys/class/net/can0
 
 - [ ] Find which terminal is which: unplug one, send from the Leaf, see which interface goes quiet. **Do not trust the silkscreen
       alone.**
-- [ ] `grep -rnE "TODO[(_]M1B" host scripts` lists every item to fill in. Put the SPI devices in `host/99-can-spi.rules`
+- [ ] `grep -rnE "TODO[(_]M1B" host scripts` lists every item to fill in. (The three-node test's TODO is not a file to fill
+      in and is not listed.) Put the SPI devices in `host/99-can-spi.rules`
       and install it as `/etc/udev/rules.d/99-can-spi.rules`. Reboot 5 times. The names never swap: ____ / 5
 - [ ] Overlay lines finally used: ____________________________
 
@@ -550,5 +560,7 @@ Setup: can1 normal. can0 listen-only, so it never ACKs. **Leaf unplugged from th
 | B6 overruns | ☐ | | |
 | B7 bus-off | ☐ | | |
 | B8 recall | ☐ | | |
+| Three-node pytest | ☐ | | |
 
-M3 needs M1A and B1 to B7. M5 needs B8 as well.
+M3 needs M1A and B1 to B7. M5 needs B8 as well. The three-node pytest does not hold up M3: B3 step 1 and B5 check by
+hand, with the Leaf on the Windows PC, that can0 receives what the Leaf sends. Run it when the kernel allows.
