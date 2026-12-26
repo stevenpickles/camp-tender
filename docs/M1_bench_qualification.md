@@ -31,7 +31,7 @@ What we know, and from where:
 | 5 V from the Pi's header only; two MCP2515; SN65HVD230 or SI65HVD230; isolated | Schematic |
 | Two 16 MHz crystals, Y1 and Y2 | Schematic. The marking on the board has not been read: B1 |
 | CAN0 is on CE0 (`spi0.0`), CAN1 on CE1 (`spi0.1`) | Schematic. Both controllers found there on the bench Pi, 2026-12-26. Not yet tested at the terminals: B1 |
-| Interrupts GPIO 23 (CAN0) and 25 (CAN1) | Schematic; the 0-ohm resistors are in the default positions (the owner, 2026-12-26) |
+| Interrupts GPIO 23 (CAN0) and 25 (CAN1) | Schematic (23 or 22, and 25 or 24). The wiki gives 23 and 25 as the defaults, and the 0-ohm resistors are in the default positions (the owner, 2026-12-26) |
 
 The schematic is [Waveshare's](https://files.waveshare.com/upload/1/15/2-CH-CAN-HAT-Schematic.pdf), read 2026-12-26. It
 carries no revision, so a board can differ from it.

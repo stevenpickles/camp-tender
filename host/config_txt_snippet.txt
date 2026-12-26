@@ -16,7 +16,8 @@
 #   1. The schematic shows two 16 MHz crystals. Read the marking on both anyway: a
 #      wrong `oscillator` gives a wrong bit rate, not an error message. The 8000000
 #      clock above is worked out from `oscillator`, so it proves nothing. Nor does
-#      the can0 to can1 loopback: both channels would be wrong by the same amount.
+#      the can0 to can1 loopback: if the crystals are alike, both channels are wrong
+#      by the same amount.
 #   2. scripts/bench_can_loopback.sh passes.
 #
 # The 0-ohm resistors that choose the interrupts are in the default positions, BCM 23
