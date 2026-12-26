@@ -60,11 +60,12 @@ sudo systemctl disable --now cups-browsed.service cups.service cups.socket cups.
   `127.0.0.1` only. On UDP only `avahi-daemon` (port 5353 and one or two high ports), which answers `<hostname>.local`.
   Find out what anything else is before going on. Result: ____________
 - [ ] Bluetooth is not blocked. Home Assistant cannot use a blocked adapter, and the desktop image may ship it blocked.
-      `sudo rfkill unblock bluetooth`, reboot, then `rfkill list bluetooth`. **Pass:** `Soft blocked: no` after the reboot,
-      which shows the setting is kept. Result: ____________
-- [ ] The Pi's own hardware watchdog is on. This is systemd's reset timer, not the Hughes Watchdog. Raspberry Pi OS turns
-      it on in `/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf`. **Pass:** `dmesg | grep -i watchdog` shows
-      `Using hardware watchdog 'Broadcom BCM2835 Watchdog timer'` and `Watchdog running with a hardware timeout of 1min`.
+      `sudo rfkill unblock bluetooth`, reboot, then `rfkill list bluetooth`. **Pass:** `Soft blocked: no` after the
+      reboot, which shows the setting is kept. Result: ____________
+- [ ] The Pi's own hardware watchdog is on. This is systemd's reset timer, not the Hughes Watchdog. Raspberry Pi OS
+      turns it on in `/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf`. **Pass:** `dmesg | grep -i watchdog`
+      shows `Using hardware watchdog 'Broadcom BCM2835 Watchdog timer'` and
+      `Watchdog running with a hardware timeout of 1min`.
       It resets a Pi that hangs. By design nothing is replayed after that reset; M1 B4 proves the reboot case on the
       hardware. Result: ____________
 - [ ] Docker from Debian's own archive, which the Pi already trusts and which gets fixes through `debian-security`:
@@ -150,8 +151,8 @@ asyncio.run(main())'
       is not in use. Result: ____________
       (On Debian 12, `busctl` cannot connect through the filter even when it works. Use the check above.)
 - [ ] Nobody is logged in on the Pi's own screen automatically: `systemctl cat getty@tty1 | grep -i autologin` prints
-      nothing, and `systemctl is-active lightdm` does not print `active`. A paired Bluetooth keyboard could otherwise type
-      there. If it prints anything, run
+      nothing, and `systemctl is-active lightdm` does not print `active`. A paired Bluetooth keyboard could otherwise
+      type there. If it prints anything, run
       `sudo raspi-config nonint do_boot_behaviour B1` (console, login required) and check again. Result: ____________
 - [ ] `sudo ss -xlp | grep '@'` prints nothing. The container can reach anything listed, so find out what each entry
       is before going on. Result: ____________
