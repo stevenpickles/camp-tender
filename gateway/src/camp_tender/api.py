@@ -185,15 +185,23 @@ def create_app(
     app.add_middleware(_RequireBearer, auth=auth)
     add_routes(app)
 
-    def _inhibit_state() -> dict[str, Any]:
+    def _command_state() -> dict[str, Any]:
         reason = gatekeeper.inhibit_reason
-        return {"commands_inhibited": reason is not None, "inhibit_reason": reason}
+        return {
+            "commands_inhibited": reason is not None,
+            "inhibit_reason": reason,
+            "commands_available": command_driver is not None and command_driver.can_transmit,
+            "controls": {
+                name: {"actions": [action.value for action in actions]}
+                for name, actions in gatekeeper.controls.items()
+            },
+        }
 
     def _source_state() -> dict[str, Any]:
         return {"sources": {s.value: x.model_dump(mode="json") for s, x in store.sources().items()}}
 
     def _snapshot_body() -> dict[str, Any]:
-        return {**_body(store.snapshot(), store), **_inhibit_state(), **_source_state()}
+        return {**_body(store.snapshot(), store), **_command_state(), **_source_state()}
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -404,7 +412,7 @@ def create_app(
                     "heartbeat_ms": round(heartbeat_s * 1000),
                     "stale_after_ms": CLIENT_STALE_AFTER_MS,
                     "disconnected_after_ms": CLIENT_DISCONNECTED_AFTER_MS,
-                    **_inhibit_state(),
+                    **_command_state(),
                 },
             )
             current = _snapshot_body()
@@ -420,7 +428,7 @@ def create_app(
                     beat = {
                         "boot_id": store.boot_id,
                         "revision": revision,
-                        **_inhibit_state(),
+                        **_command_state(),
                         **_source_state(),
                     }
                     await _send(websocket, "heartbeat", beat)

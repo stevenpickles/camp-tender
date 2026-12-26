@@ -16,6 +16,7 @@ BATTERY_WH = 7000.0
 LOAD_W = (350.0, 220.0)
 AIR_CONDITIONER_W = 1350.0
 CHARGER_EFFICIENCY = 0.92
+LIGHTS = ("interior_lights", "awning_light")
 METER_ZERO = 1_798_243_200  # 2026-12-26, in Unix time
 
 
@@ -32,6 +33,7 @@ class Scenario(StrEnum):
     GX_BATTERY_INVALID = "gx-battery-invalid"
     CAN_SILENT = "can-silent"
     CAN_ADDRESS_SWAP = "can-address-swap"
+    LIGHT_STUCK = "light-stuck"
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +53,7 @@ class Coach:
         self._random = random.Random(seed)  # noqa: S311 - sensor noise, not a secret
         self.scenario = Scenario.NORMAL
         self.seconds = 9 * 3600.0  # starts at 09:00
+        self._switched: dict[str, bool] = {}
         self.soc = 72.0
         # Follows the date, so a restart at the same speed moves the meter forward, not back.
         # A slower speed, or a clock that starts too early, can still move it back.
@@ -76,8 +79,18 @@ class Coach:
         return self.seconds / 3600 % 24
 
     @property
-    def lights(self) -> bool:
+    def _dark(self) -> bool:
         return self.hour >= 18 or self.hour < 6
+
+    def light(self, name: str) -> bool:
+        """On after dark, unless somebody has switched it since the last dusk or dawn."""
+        return self._switched.get(name, self._dark)
+
+    def switch(self, name: str, on: bool) -> None:
+        if name not in LIGHTS:
+            raise ValueError(f"{name} is not a light")
+        if self.scenario is not Scenario.LIGHT_STUCK:
+            self._switched[name] = on
 
     @property
     def cooling(self) -> bool:
@@ -91,11 +104,14 @@ class Coach:
 
     def step(self, real_seconds: float) -> None:
         elapsed = real_seconds * self._speed
+        dark = self._dark
         self.seconds += elapsed
+        if self._dark != dark:
+            self._switched.clear()
         hours = elapsed / 3600
 
         load = [watts + self._noise(8) for watts in LOAD_W]
-        load[1] += 120.0 if self.lights else 0.0
+        load[1] += 60.0 * sum(self.light(name) for name in LIGHTS)
         load[0] += AIR_CONDITIONER_W if self.cooling else 0.0
         self.watts = (load[0], load[1])
         self.volts = (120.5 + self._noise(0.6), 119.8 + self._noise(0.6))

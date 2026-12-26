@@ -18,12 +18,13 @@ from typing import Any
 import aiomqtt
 
 from mock_coach import can_nodes, gx, ha
-from mock_coach.model import Coach, Scenario
+from mock_coach.model import LIGHTS, Coach, Scenario
 
 logger = logging.getLogger("mock_coach")
 
 SCENARIO_FILE = Path("/tmp/scenario")  # noqa: S108 - a private tmpfs in the container
 TICK_S = 1.0
+LISTEN_S = 0.1
 DISCOVERY_REPEAT_S = 30.0
 
 
@@ -52,6 +53,27 @@ async def _answer_keepalives(client: aiomqtt.Client, pretend: gx.PretendGx) -> N
     async for message in client.messages:
         payload = message.payload if isinstance(message.payload, bytes | str) else b""
         await _publish(client, pretend.on_keepalive(payload, time.monotonic()))
+
+
+def obey(coach: Coach, can_id: int, extended: bool, data: bytes) -> None:
+    """Do what a command frame says. A motor moving here would be a serious gateway bug."""
+    command = can_nodes.command_target(can_id, extended, data)
+    if command is None:
+        return
+    name, on = command
+    swapped = coach.scenario is Scenario.CAN_ADDRESS_SWAP and name == can_nodes.SWAPPED_LIGHT
+    if name in LIGHTS and not swapped:
+        logger.info("%s told to switch %s", name, "on" if on else "off")
+        coach.switch(name, on)
+    else:
+        logger.error("DANGER: a command reached the address of a motor (%s)", name)
+
+
+async def _listen(bus: Any, coach: Coach) -> None:
+    while True:
+        while (message := bus.recv(0)) is not None:
+            obey(coach, message.arbitration_id, message.is_extended_id, bytes(message.data))
+        await asyncio.sleep(LISTEN_S)
 
 
 async def _tick(client: aiomqtt.Client, coach: Coach, pretend: gx.PretendGx, bus: Any) -> None:
@@ -87,6 +109,7 @@ async def run(broker: str, interface: str, speed: float) -> None:
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(_answer_keepalives(client, pretend))
                 tasks.create_task(_tick(client, coach, pretend, bus))
+                tasks.create_task(_listen(bus, coach))
     finally:
         bus.shutdown()
 

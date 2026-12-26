@@ -176,6 +176,14 @@ sequenceDiagram
   D->>D: encode, send once
 ```
 
+Clients are told which fields they may offer to control (`controls`, from the enabled allowlist entries) and whether any
+driver can send now (`commands_available`). Both are only for display: every command is checked in full whatever a
+client believes. On the real gateway the list is empty and nothing can be sent.
+
+The [mock coach](MOCK_COACH.md) runs this whole path with pretend lights on a virtual bus. The parts that allow it live
+in `mock_coach/`, not in the gateway: a type map, an allowlist and an encoder. The block on real interfaces still holds
+there.
+
 ### Why the gateway issues tickets
 
 The Pi has no RTC, so its wall clock can be wrong after a cold start with no network. Phone

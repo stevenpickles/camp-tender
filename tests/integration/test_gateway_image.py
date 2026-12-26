@@ -159,6 +159,15 @@ def test_the_health_check_fails_when_the_api_does_not_answer(gateway: str) -> No
     assert docker("exec", *nobody_listens, gateway, *check).returncode != 0
 
 
+def test_the_image_holds_no_mock(gateway: str) -> None:
+    """The mock's gateway can send. It must never travel with the real one."""
+    find = (
+        "import importlib.util as u; print(u.find_spec('mock_coach'), u.find_spec('camp_tender'))"
+    )
+    found = docker("exec", gateway, "python", "-c", find).stdout
+    assert found.startswith("None ModuleSpec("), found
+
+
 def test_docker_stop_ends_it_cleanly(gateway: str) -> None:
     """Exit code 0. Docker kills a process that ignores the signal, which gives 137."""
     assert docker("stop", gateway).returncode == 0
