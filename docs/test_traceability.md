@@ -31,7 +31,8 @@ What these tests do not cover:
 - **vcan** tests need Linux with `vcan0`. **broker**, **image** and two of the D-Bus proxy (B16) tests need Docker (`pytest -m docker`). CI runs them all; elsewhere they skip.
 - **image** starts the gateway container without a network, so it has no `can0` and no broker.
 - Bus-off, overruns and wrong CAN modes are simulated, by a fake controller state, fake error frames and made-up kernel messages. No test here has touched an MCP2515.
-- `tests/hil/test_bench.py` (`pytest -m hil`) has never run. It waits for M1B.
+- `tests/hil/test_bench.py` (`pytest -m hil`) has never run. It waits for M1B, and for a Pi kernel with `kvaser_usb`,
+  which the kernel Raspberry Pi OS ships lacks (see the M1 three-node test).
 
 `Manual only` means software cannot prove the rule. `None` means there is no gate of that kind.
 
