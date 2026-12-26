@@ -263,7 +263,8 @@ reach the driver (verified in source). M1B proves it on the wire.
   of a wrong SPI device has not yet fired on hardware.
 - The gateway's mode check has accepted a real listen-only MCP2515 on an open bus (2026-12-26). It has never seen a
   real one in normal mode, and nothing has crossed that bus yet.
-- The dashboard and templates have not run against real entities.
+- The dashboard's entities and the templates have run against the [mock coach](MOCK_COACH.md) (2026-12-26), never
+  against real equipment.
 
 M1B and M2 close these.
 
