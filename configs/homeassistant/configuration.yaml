@@ -53,7 +53,9 @@ recorder:
   # seconds of history.
   commit_interval: 30
   exclude:
-    # The automation below runs every 2 s, and would fill the database.
+    # The automation below runs every 2 s, and would fill the database. The recorder cannot
+    # leave out one automation's events only, so the logbook no longer says which action
+    # changed something.
     event_types:
       - automation_triggered
       - call_service
@@ -79,7 +81,8 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_voltage_line_1') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_voltage_line_1')
-             and 0 <= (now() - states.sensor.todo_m2_watchdog_voltage_line_1.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_voltage_line_1.last_reported).total_seconds() <= 10
+             and is_state('binary_sensor.shore_power_data_stale', 'off') }}
         device_class: voltage
         state_class: measurement
         unit_of_measurement: V
@@ -88,7 +91,8 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_voltage_line_2') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_voltage_line_2')
-             and 0 <= (now() - states.sensor.todo_m2_watchdog_voltage_line_2.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_voltage_line_2.last_reported).total_seconds() <= 10
+             and is_state('binary_sensor.shore_power_data_stale', 'off') }}
         device_class: voltage
         state_class: measurement
         unit_of_measurement: V
@@ -97,7 +101,8 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_power_line_1') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_power_line_1')
-             and 0 <= (now() - states.sensor.todo_m2_watchdog_power_line_1.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_power_line_1.last_reported).total_seconds() <= 10
+             and is_state('binary_sensor.shore_power_data_stale', 'off') }}
         device_class: power
         state_class: measurement
         unit_of_measurement: W
@@ -106,7 +111,8 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_power_line_2') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_power_line_2')
-             and 0 <= (now() - states.sensor.todo_m2_watchdog_power_line_2.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_power_line_2.last_reported).total_seconds() <= 10
+             and is_state('binary_sensor.shore_power_data_stale', 'off') }}
         device_class: power
         state_class: measurement
         unit_of_measurement: W
@@ -115,7 +121,8 @@ template:
         state: "{{ states('sensor.todo_m2_watchdog_energy') }}"
         availability: >
           {{ has_value('sensor.todo_m2_watchdog_energy')
-             and 0 <= (now() - states.sensor.todo_m2_watchdog_energy.last_reported).total_seconds() <= 10 }}
+             and 0 <= (now() - states.sensor.todo_m2_watchdog_energy.last_reported).total_seconds() <= 10
+             and is_state('binary_sensor.shore_power_data_stale', 'off') }}
         device_class: energy
         state_class: total_increasing
         unit_of_measurement: kWh
@@ -123,7 +130,10 @@ template:
   # Is live data still arriving? `last_reported` moves on every report, even when
   # the value is the same. A missing entity counts as stale, so an unfilled
   # placeholder shows a warning instead of a healthy-looking dashboard.
-  # The 10 s limit is where the gateway also calls 1 Hz data unavailable.
+  # That alone is not enough. When its link stalls, the integration writes its last values
+  # again every 30 s (upstream, v0.14.0), which moves `last_reported` too. So at least one
+  # value must also have changed within 10 s, which `last_updated` shows. Live volts and
+  # amps never stand still that long. TODO(M4): confirm that on the coach.
   # An age below 0 means the clock stepped back (the Pi has no RTC), and does not
   # prove the value fresh, so it counts as stale too.
   # Every live value on the dashboard is checked, both legs: one frozen leg
@@ -139,7 +149,7 @@ template:
         unique_id: camp_tender_shore_power_data_stale
         device_class: problem
         state: >
-          {%- set ns = namespace(stale=false) -%}
+          {%- set ns = namespace(stale=false, changed=9999) -%}
           {#- Names without "sensor.": a full entity ID here breaks the template. -#}
           {%- for name in ['todo_m2_watchdog_voltage_line_1', 'todo_m2_watchdog_current_line_1',
                            'todo_m2_watchdog_power_line_1', 'todo_m2_watchdog_voltage_line_2',
@@ -148,9 +158,11 @@ template:
             {%- if s is none or s.state in ['unknown', 'unavailable']
                    or not 0 <= (now() - s.last_reported).total_seconds() <= 10 -%}
               {%- set ns.stale = true -%}
+            {%- else -%}
+              {%- set ns.changed = [ns.changed, (now() - s.last_updated).total_seconds()] | min -%}
             {%- endif -%}
           {%- endfor -%}
-          {{ ns.stale }}
+          {{ ns.stale or not 0 <= ns.changed <= 10 }}
       - name: Coach data stale
         unique_id: camp_tender_coach_data_stale
         device_class: problem
@@ -162,10 +174,14 @@ template:
 # readings only, never retained. The broker lets this account publish to this one topic
 # (configs/mosquitto/acl.example), and the gateway only listens there.
 #
-# `age` is how old the reading really is, so a frozen sensor ages on the gateway too. A
-# reading that is missing, or whose age is below 0 because the clock moved, goes out as null:
-# never 0 and never its last value. OneControl values change rarely, so their age says
-# nothing. The integration's own "Data Healthy" sensor vouches for them instead.
+# A shore reading's `age` is the time since any shore reading last changed. The time since
+# the last report would not do: a stalled integration repeats its last values (see "Shore
+# power data stale" above). For up to 6 s after it reconnects with old values, they can
+# still look fresh. A reading that is missing, or whose age is below 0 because the clock
+# moved, goes out as null: never 0 and never its last value.
+#
+# OneControl values change rarely, so their age says nothing and none is sent. The
+# integration's own "Data Healthy" sensor vouches for them instead.
 #
 # The names on the left belong to gateway/src/camp_tender/drivers/home_assistant.py. Add one
 # there first. TODO(M2), TODO(M4): the entity IDs, as above.
@@ -209,37 +225,43 @@ automation:
             {%- set words = {
                   'position.slide': 'todo_m2_onecontrol_slide',
                   'position.awning': 'todo_m2_onecontrol_awning',
-                  'position.leveling': 'todo_m2_onecontrol_leveling'} -%}
+                  'position.leveling': 'todo_m2_onecontrol_leveling',
+                  'onecontrol.generator.state': 'todo_m2_onecontrol_generator'} -%}
             {%- set flags = {
                   'light.interior': 'todo_m2_onecontrol_interior_lights',
                   'light.awning': 'todo_m2_onecontrol_awning_light',
                   'climate.air_conditioner': 'todo_m2_onecontrol_air_conditioner',
                   'climate.furnace': 'todo_m2_onecontrol_furnace',
                   'water.pump': 'todo_m2_onecontrol_water_pump',
-                  'water.heater': 'todo_m2_onecontrol_water_heater',
-                  'onecontrol.generator.running': 'todo_m2_onecontrol_generator'} -%}
-            {%- set ns = namespace(out=[]) -%}
+                  'water.heater': 'todo_m2_onecontrol_water_heater'} -%}
+            {%- set ns = namespace(out=[], age=none) -%}
+            {%- for entity in shore.values() -%}
+              {%- set s = states.sensor[entity] -%}
+              {%- if s is not none and s.state | float(none) is not none -%}
+                {%- set age = (now() - s.last_updated).total_seconds() -%}
+                {%- set ns.age = age if ns.age is none else [ns.age, age] | min -%}
+              {%- endif -%}
+            {%- endfor -%}
             {%- for name, entity in shore.items() -%}
               {%- set s = states.sensor[entity] -%}
-              {%- set age = (now() - s.last_reported).total_seconds() if s is not none else -1 -%}
-              {%- set value = s.state | float(none) if age >= 0 else none -%}
-              {%- set ns.out = ns.out + [(name, {'value': value, 'age': age})] -%}
+              {%- set value = s.state | float(none) if s is not none else none -%}
+              {%- set ns.out = ns.out + [(name, {'value': value, 'age': ns.age})] -%}
             {%- endfor -%}
             {%- for name, entity in numbers.items() -%}
               {%- set s = states.sensor[entity] -%}
               {%- set value = s.state | float(none) if healthy and s is not none else none -%}
-              {%- set ns.out = ns.out + [(name, {'value': value, 'age': 0})] -%}
+              {%- set ns.out = ns.out + [(name, {'value': value})] -%}
             {%- endfor -%}
             {%- for name, entity in words.items() -%}
               {%- set s = states.sensor[entity] -%}
               {%- set known = healthy and s is not none and s.state not in ['unknown', 'unavailable'] -%}
-              {%- set ns.out = ns.out + [(name, {'value': s.state | lower if known else none, 'age': 0})] -%}
+              {%- set ns.out = ns.out + [(name, {'value': s.state | lower if known else none})] -%}
             {%- endfor -%}
             {%- for name, entity in flags.items() -%}
               {%- set s = states.binary_sensor[entity] -%}
               {%- set known = healthy and s is not none -%}
               {%- set value = {'on': true, 'off': false}.get(s.state) if known else none -%}
-              {%- set ns.out = ns.out + [(name, {'value': value, 'age': 0})] -%}
+              {%- set ns.out = ns.out + [(name, {'value': value})] -%}
             {%- endfor -%}
             {{ dict(ns.out) | to_json }}
 

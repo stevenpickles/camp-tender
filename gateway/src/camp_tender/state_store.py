@@ -131,6 +131,7 @@ class _Reading:
     last_valid_rx: float | None
     connection_epoch: int
     inventory_epoch: int
+    vouched: bool
 
 
 @dataclass(slots=True)
@@ -268,6 +269,7 @@ class StateStore:
             last_valid_rx=rx if sample.value is not None else last_valid,
             connection_epoch=self._connection_epoch,
             inventory_epoch=self._inventory_epoch,
+            vouched=sample.vouched,
         )
         tracked.restored = None
         self._refresh([tracked])
@@ -284,7 +286,9 @@ class StateStore:
         affected = [t for t in self._fields.values() if source in t.owners()]
         for tracked in affected:
             tracked.readings.pop(source, None)
-            tracked.pending = None
+            # Commands travel by the primary source. Another one's link says nothing about them.
+            if source is tracked.primary:
+                tracked.pending = None
         self._refresh(affected)
 
     def set_connection_epoch(self, epoch: int) -> None:
@@ -341,8 +345,8 @@ class StateStore:
         return tracked.record
 
     def age_s(self, record: StateRecord) -> float | None:
-        """How old the value in ``record`` is now, or ``None`` if it has no value."""
-        if record.value is None or record.last_rx_monotonic is None:
+        """How old the value in ``record`` is now, or ``None`` if nobody knows."""
+        if record.value is None or record.vouched or record.last_rx_monotonic is None:
             return None
         return max(0.0, self._clock() - record.last_rx_monotonic)
 
@@ -454,6 +458,7 @@ class StateStore:
             last_change_monotonic=now if changed else old.last_change_monotonic,
             pending_command_id=pending[0] if pending else None,
             requested_value=pending[1] if pending else None,
+            vouched=value is not None and reading is not None and reading.vouched,
             candidates=candidates,
         )
 

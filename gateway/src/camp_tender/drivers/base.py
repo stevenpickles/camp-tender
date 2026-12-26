@@ -30,6 +30,8 @@ class Sample(BaseModel):
     source: Source
     rx_monotonic: float
     period_s: float = 1.0
+    vouched: bool = False
+    """The transport says the value is current, but not when it was measured."""
 
 
 type SampleSink = Callable[[Sample], None]

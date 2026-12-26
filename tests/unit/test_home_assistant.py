@@ -130,6 +130,19 @@ def test_a_frozen_sensor_ages_although_messages_keep_coming(bench: Bench) -> Non
     assert qualities[11] is Quality.UNAVAILABLE
 
 
+def test_a_vouched_value_has_no_age_and_a_measured_one_does(bench: Bench) -> None:
+    bench.say({VOLTS: {"value": 120.5, "age": 1.5}, TANK: {"value": 80}})
+    tank, volts = bench.store.get(TANK), bench.store.get(VOLTS)
+    assert tank is not None
+    assert volts is not None
+    assert (tank.quality, tank.vouched, bench.store.age_s(tank)) == (Quality.VALID, True, None)
+    assert (volts.quality, volts.vouched, bench.store.age_s(volts)) == (Quality.VALID, False, 1.5)
+    bench.say({TANK: {"value": None}})
+    tank = bench.store.get(TANK)
+    assert tank is not None
+    assert not tank.vouched, "there is nothing left to vouch for"
+
+
 def test_silence_from_home_assistant_makes_everything_unavailable(bench: Bench) -> None:
     bench.say({VOLTS: {"value": 120.5, "age": 0}, TANK: {"value": 80, "age": 0}})
     bench.clock.advance(10 * PERIOD_S + 0.1)
@@ -242,6 +255,14 @@ def test_the_automation_sends_every_field_and_only_readings() -> None:
     (condition,) = automation()["conditions"]
     assert "todo_m2_onecontrol_data_healthy" in condition["value_template"]
     assert automation()["triggers"] == [{"trigger": "time_pattern", "seconds": f"/{PERIOD_S:.0f}"}]
+
+
+def test_shore_ages_by_change_and_onecontrol_sends_no_age() -> None:
+    """A stalled integration repeats its last values, which moves last_reported."""
+    payload = automation()["actions"][0]["data"]["payload"]
+    assert "last_updated" in payload
+    assert "last_reported" not in payload
+    assert payload.count("'age':") == 1
 
 
 def test_the_broker_lets_each_side_do_one_thing_with_the_topic() -> None:

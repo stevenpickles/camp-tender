@@ -90,6 +90,8 @@ class StateRecord(Frozen):
     last_change_monotonic: float | None = None
     pending_command_id: UUID | None = None
     requested_value: StateValue | None = None
+    vouched: bool = False
+    """The value's age is not known, only that its source called it current."""
     candidates: tuple[Candidate, ...] = ()
     """Both readings, primary first. Only a conflict has any."""
 

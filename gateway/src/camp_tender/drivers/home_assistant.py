@@ -2,8 +2,13 @@
 
 Home Assistant publishes one message every ``PERIOD_S`` to ``READINGS_TOPIC``:
 ``{"<logical ID>": {"value": x, "age": seconds}, ...}``. The template that builds it is in
-configs/homeassistant/configuration.yaml. ``age`` is how long ago the integration last
-reported, so a frozen sensor ages here even though the messages keep coming.
+configs/homeassistant/configuration.yaml. ``age`` is how long ago any value of that source
+last changed, so a frozen source ages here even though the messages keep coming.
+
+OneControl values are ``vouched``: they change too rarely for an age to mean anything, so
+Home Assistant sends them only while the integration says that its data is healthy. After
+the link dies that takes up to about 30 s (upstream, v1.0.62). Clients are told that such a
+value has no age.
 
 This module subscribes to that one topic and publishes nothing. A message can only offer
 values for the fields listed here. It cannot name a new one, and there is no command in it.
@@ -52,6 +57,10 @@ class HaField:
     primary: Source | None = None
     """The field's first owner if that is another source (ADR-7)."""
 
+    @property
+    def vouched(self) -> bool:
+        return self.source is Source.BLE
+
 
 def _shore(name: str) -> HaField:
     return HaField(f"shore.{name}", Kind.NUMBER, Source.WATCHDOG)
@@ -77,7 +86,7 @@ HA_FIELDS: tuple[HaField, ...] = (
     _coach("position.awning", Kind.WORD),
     _coach("position.leveling", Kind.WORD),
     HaField("onecontrol.battery.voltage", Kind.NUMBER, Source.BLE),
-    HaField("onecontrol.generator.running", Kind.FLAG, Source.BLE),
+    HaField("onecontrol.generator.state", Kind.WORD, Source.BLE),
 )
 
 
@@ -171,7 +180,7 @@ class HomeAssistantDriver:
             if field is None or not isinstance(reading, dict):
                 continue
             value = _value(field.kind, reading.get("value"))
-            age = _age(reading.get("age"))
+            age = 0.0 if field.vouched else _age(reading.get("age"))
             if age is None:
                 value = None
             self._sink(
@@ -182,6 +191,7 @@ class HomeAssistantDriver:
                     # A null is news from now. A value is as old as the sensor says it is.
                     rx_monotonic=now if value is None or age is None else now - age,
                     period_s=PERIOD_S,
+                    vouched=field.vouched,
                 )
             )
 

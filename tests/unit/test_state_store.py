@@ -333,6 +333,15 @@ def test_link_loss_clears_pending(bench: Bench) -> None:
 # --- revisions and deltas ---
 
 
+def test_losing_the_second_source_keeps_a_request_in_flight(bench: Bench) -> None:
+    request = uuid4()
+    bench.store.set_pending(VOLTS, request, 12.0)
+    bench.store.set_link(Source.BMS, False)
+    assert bench.record(VOLTS).pending_command_id == request
+    bench.store.set_link(Source.SHUNT, False)
+    assert bench.record(VOLTS).pending_command_id is None
+
+
 def test_revision_and_seq_only_go_up(bench: Bench) -> None:
     revisions, seqs = [bench.store.state_revision], []
     for step in range(200):
