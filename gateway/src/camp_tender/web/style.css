@@ -54,11 +54,11 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:v
 /* ---- frame ---- */
 .app{min-height:100vh;display:flex;flex-direction:column}
 #screen{flex:1;display:flex;flex-direction:column}
-.top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;position:sticky;top:0;background:var(--bg);z-index:3;border-bottom:1px solid var(--line)}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;padding:10px 16px;position:sticky;top:0;background:var(--bg);z-index:3;border-bottom:1px solid var(--line)}
 .brand{font-weight:700}
 .brand span{font-weight:500;color:var(--ink2);margin-left:8px}
 .conn{display:inline-flex;align-items:center;gap:.4em;font-size:13px;font-weight:600;white-space:nowrap}
-.topr{display:flex;align-items:center;gap:10px}
+.topr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
 .mock{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border:2px dashed var(--ink);background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 7px);white-space:nowrap}
 .conn.stale{color:var(--warn)}
 .conn.disconnected{color:var(--crit)}

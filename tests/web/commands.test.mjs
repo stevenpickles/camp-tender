@@ -106,6 +106,22 @@ test('the epochs are those of the view that was tapped, not of the ticket', asyn
   assert.equal(calls[1].body.inventory_epoch, 7, 'so the gateway sees that the bus has changed');
 });
 
+test('the epochs are from before the ticket was asked for, even if the view has moved since', async () => {
+  const { commands, calls, feed } = rig([]);
+  let give;
+  const plain = commands.post;
+  commands.post = (path, body, signal) => {
+    if (calls.length) return plain(path, body, signal);
+    plain(path, body, signal);
+    return new Promise((resolve) => { give = resolve; });
+  };
+  commands.request(LIGHT, 'turn_on');
+  feed.receive(delta(feed.revision, [], { inventory_epoch: 8 }), 0);
+  give(TICKET);
+  await settle();
+  assert.equal(calls[1].body.inventory_epoch, 7, 'the gateway must see that the bus changed');
+});
+
 test('only telemetry confirms', async () => {
   const { commands, report, phase, state, feed } = rig([TICKET, SENT]);
   await commands.request(LIGHT, 'turn_on');
@@ -263,6 +279,23 @@ test('losing the link after the command leaves it unknown for good', async () =>
   assert.equal(phase(), 'dropped');
   assert.equal(calls.length, 2);
   assert.match(flightText(commands.flight(LIGHT)), /^Outcome unknown/);
+});
+
+test('losing the link takes the request back', async () => {
+  const { commands, calls } = rig([TICKET]);
+  commands.request(LIGHT, 'turn_on');
+  await settle();
+  assert.equal(calls[1].signal.aborted, false);
+  commands.drop();
+  assert.equal(calls[1].signal.aborted, true, 'so that the gateway revokes what it has not sent');
+});
+
+test('a stale reading confirms nothing', async () => {
+  const { commands, feed, phase } = rig([TICKET, SENT]);
+  await commands.request(LIGHT, 'turn_on');
+  feed.receive(delta(feed.revision, [record(LIGHT, true, { quality: 'stale' })]), 0);
+  commands.tick();
+  assert.equal(phase(), 'sent');
 });
 
 test('version 4 UUIDs need no secure context', () => {

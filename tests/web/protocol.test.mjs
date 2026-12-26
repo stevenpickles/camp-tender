@@ -112,6 +112,7 @@ test('the clock counts time asleep, and never runs back with the wall clock', ()
 
 test('only an explicit flag says that the data is pretend, and it follows the gateway', () => {
   assert.equal(liveFeed().mock, false);
+  assert.equal(liveFeed({}, { mock: 'no' }).mock, false);
   const feed = liveFeed({}, { mock: true });
   assert.equal(feed.mock, true);
   feed.receive(heartbeat(10, { mock: false }), 0);
