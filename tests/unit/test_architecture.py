@@ -225,6 +225,7 @@ def test_can0_unit_and_udev_rule_name_the_same_device() -> None:
         (UDEV, 'KERNELS=="spi0.0", NAME="can0"', 'KERNELS=="spi0.1", NAME="can0"'),
         (UDEV, 'KERNELS=="spi0.0", NAME="can0"', '# KERNELS=="spi0.0", NAME="can0"'),
         (UNIT, "Environment=CAN0_SPI_DEVICE=spi0.0", "# Environment=CAN0_SPI_DEVICE=spi0.0"),
+        (UDEV, 'KERNELS=="spi0.1", NAME="can1"', 'KERNELS=="spi0.0", NAME="can1"'),
     ],
 )
 def test_can0_device_drift_is_detected(where: Path, old: str, new: str) -> None:
