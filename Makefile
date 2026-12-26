@@ -15,7 +15,7 @@ format-check: ## Fail if a file needs formatting
 	uv run ruff format --check .
 
 typecheck: ## Type-check the package
-	uv run mypy gateway/src
+	uv run mypy gateway/src mock_coach
 
 test: ## Run the tests this machine supports
 	uv run pytest
@@ -25,7 +25,7 @@ vcan-test: ## Run the vcan0 tests (Linux; uses sudo if vcan0 is missing or down)
 	ip link show up dev vcan0 | grep -q vcan0 || sudo ip link set vcan0 up
 	CAMP_TENDER_REQUIRE_VCAN=1 uv run pytest -m vcan
 
-compose-check: ## Validate both Compose configurations and refuse privileged services
+compose-check: ## Validate the Compose configurations and refuse privileged services
 	@set -e; for profile in "" "--profile can"; do \
 		config="$$(docker compose $$profile config)"; \
 		if printf '%s\n' "$$config" | grep -E '^ *privileged: *"?true'; then \
@@ -33,5 +33,6 @@ compose-check: ## Validate both Compose configurations and refuse privileged ser
 		fi; \
 		echo "ok: $${profile:-default}"; \
 	done
+	@docker compose -f mock_coach/docker-compose.yml config --quiet && echo "ok: mock coach"
 
 check: lint format-check typecheck test ## Everything a pull request needs
