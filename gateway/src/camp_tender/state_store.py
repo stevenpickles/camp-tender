@@ -142,6 +142,7 @@ class _Tracked:
     tolerance: float
     record: StateRecord
     readings: dict[Source, _Reading] = field(default_factory=dict)
+    reported: bool = False
     restored: tuple[StateValue, float] | None = None
     pending: tuple[UUID, StateValue] | None = None
 
@@ -271,6 +272,7 @@ class StateStore:
             inventory_epoch=self._inventory_epoch,
             vouched=sample.vouched,
         )
+        tracked.reported = True
         tracked.restored = None
         self._refresh([tracked])
         return tracked.record
@@ -458,6 +460,7 @@ class StateStore:
             last_change_monotonic=now if changed else old.last_change_monotonic,
             pending_command_id=pending[0] if pending else None,
             requested_value=pending[1] if pending else None,
+            reported=tracked.reported,
             vouched=value is not None and reading is not None and reading.vouched,
             candidates=candidates,
         )

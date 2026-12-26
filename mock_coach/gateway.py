@@ -88,6 +88,8 @@ class MockLightEncoder:
 
 
 class MockGateway(main.Gateway):
+    mock = True
+
     def __init__(self, settings: Settings, allowlist: tuple[AllowlistEntry, ...]) -> None:
         if allowlist:
             raise ValueError("the mock gateway has its own allowlist and takes no other")

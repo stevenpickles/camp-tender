@@ -1,0 +1,163 @@
+/* The "Watch list" look. One sentence answers "is anything wrong?", exceptions follow, then six
+   main figures, then a quiet list of everything. No quality is told by color alone. */
+:root{
+  --font:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --bg:#F3F4F6;--surface:#FFFFFF;--ink:#0E1626;--ink2:#4A5568;--line:#CDD2DA;--edge:#6B7686;
+  --warn:#8A4300;--warnbg:#FFF0D6;--crit:#A3160F;--critbg:#FDE5E2;--stale:#5C4A00;
+  --hatch:rgba(14,22,38,.2);--focus:#0B57D0;color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#090B0E;--surface:#11151B;--ink:#D4DAE3;--ink2:#8E99A8;--line:#2A333F;--edge:#77838F;
+  --warn:#F0B05A;--warnbg:#261A06;--crit:#FF9086;--critbg:#2E100D;--stale:#D9C27A;
+  --hatch:rgba(212,218,227,.2);--focus:#8AB8FF;color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{min-height:100vh;background:var(--bg);color:var(--ink);font:15px/1.35 var(--font);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums lining-nums;overflow-wrap:break-word}
+h1,h2,button,input{font:inherit}
+[hidden]{display:none!important}
+.sprite{position:absolute}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.say{position:fixed;top:0}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+button{min-height:44px;min-width:44px;padding:0 14px;color:var(--ink);background:var(--surface);border:1.5px solid var(--edge);border-radius:4px;font-weight:650;cursor:pointer}
+button[aria-disabled="true"]{color:var(--ink2);border-style:dashed;cursor:default}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* ---- how each quality looks ---- */
+.ic{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.12em}
+.v{display:inline-flex;align-items:baseline;gap:.22em;white-space:nowrap}
+.v .ic{align-self:center}
+.v .u{font-size:clamp(11px,.52em,20px);color:var(--ink2);font-weight:500}
+.tag{font-size:clamp(11px,.45em,13px);font-weight:600;letter-spacing:.02em;border:1px dashed currentColor;border-radius:2px;padding:0 .4em;align-self:center;white-space:nowrap}
+/* stale: clock, dashed underline, slant, age */
+.q-stale{color:var(--stale)}
+.q-stale .n,.q-stale .w{text-decoration:underline dashed;text-decoration-thickness:max(1px,.06em);text-underline-offset:.16em;font-style:italic}
+/* unavailable: no number at all, a hatched plate with words */
+.na{font-size:clamp(11px,.5em,15px);font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:.2em .55em;border:1.5px dashed var(--ink2);color:var(--ink);background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 7px);align-self:center;white-space:nowrap}
+.q-unavailable .ic{color:var(--ink2)}
+/* conflict: both readings and a not-equal sign, never one number */
+.q-conflict{color:var(--warn)}
+.v.q-conflict{flex-wrap:wrap;row-gap:2px}
+.q-conflict .ne{font-weight:700;padding:0 .1em}
+.q-conflict .n{border-bottom:max(2px,.05em) double currentColor}
+.q-conflict .tag{white-space:normal}
+/* not available yet: calm words, no plate */
+.later{font-size:15px;font-weight:500;letter-spacing:0;color:var(--ink2)}
+/* equipment state: a word with a small shape. Not a switch. */
+.st{display:inline-flex;align-items:center;gap:.45em}
+.st .pip{width:.62em;height:.62em;flex:none;border:2px solid currentColor;border-radius:50%}
+.st.on .pip{background:currentColor;border-radius:1px}
+.st.word .pip{display:none}
+.st.off.q-valid{font-weight:500;color:var(--ink2)}
+
+/* ---- frame ---- */
+.app{min-height:100vh;display:flex;flex-direction:column}
+#screen{flex:1;display:flex;flex-direction:column}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;padding:10px 16px;position:sticky;top:0;background:var(--bg);z-index:3;border-bottom:1px solid var(--line)}
+.brand{font-weight:700}
+.brand span{font-weight:500;color:var(--ink2);margin-left:8px}
+.conn{display:inline-flex;align-items:center;gap:.4em;font-size:13px;font-weight:600;white-space:nowrap}
+.topr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.mock{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border:2px dashed var(--ink);background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 7px);white-space:nowrap}
+.conn.stale{color:var(--warn)}
+.conn.disconnected{color:var(--crit)}
+.body{display:flex;flex-direction:column;gap:22px;padding:14px 16px 16px}
+.lead{display:flex;flex-direction:column;gap:16px}
+.foot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:12px 16px 20px;border-top:1px solid var(--line)}
+.foot div{display:flex;gap:4px}
+
+/* ---- the lead sentence and the exceptions ---- */
+.verdict{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-items:start;padding:16px 16px 18px;background:var(--surface);border:1px solid var(--line);border-left:10px solid var(--ink);position:relative}
+.verdict .ic{font-size:44px;grid-row:1 / span 3;margin-top:2px;stroke-width:1.8}
+.verdict h1{font-size:32px;line-height:1.08;font-weight:750;letter-spacing:-.02em;text-wrap:balance}
+.verdict p{font-size:15.5px;max-width:52ch}
+.verdict .more{font-size:14px;font-weight:700}
+.verdict.sev-quiet{border-left-color:var(--edge)}
+.verdict.sev-quiet .ic{color:var(--ink2)}
+.verdict.sev-warn{background:var(--warnbg);border:2px solid var(--warn);border-left-width:14px}
+.verdict.sev-warn::before{content:"";position:absolute;left:-14px;top:0;bottom:0;width:14px;background:repeating-linear-gradient(135deg,transparent 0 5px,var(--warnbg) 5px 10px)}
+.verdict.sev-warn .ic{color:var(--warn)}
+.verdict.sev-crit{background:var(--critbg);border:3px solid var(--crit);border-left-width:14px}
+.verdict.sev-crit .ic{color:var(--crit)}
+.issues{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}
+.is{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--warn)}
+.is .ic{font-size:26px;color:var(--warn);grid-row:1 / span 2}
+.is h2{font-size:18px;font-weight:700;line-height:1.2}
+.is p{font-size:14px;color:var(--ink2)}
+.is.sev-crit{border-left:10px solid var(--crit)}
+.is.sev-crit .ic{color:var(--crit)}
+
+/* ---- main figures, on a rule and not in cards ---- */
+.vitals{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;border-top:2px solid var(--ink)}
+.vt{padding:10px 0 12px;border-bottom:1px solid var(--line);min-width:0}
+.vl{font-size:12.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+.vv{font-size:34px;font-weight:650;letter-spacing:-.02em;line-height:1.15;display:flex;flex-wrap:wrap;align-items:center;min-height:40px}
+.vv .q-conflict{font-size:.72em}
+.vv .q-conflict>.ic{display:none}
+.vv .v{max-width:100%}
+.vv .na{font-size:15px}
+.vv .q-unavailable .ic{font-size:26px}
+.vv .q-stale{flex-wrap:wrap}
+.vs{margin-top:3px;font-size:13.5px;color:var(--ink2);display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-height:19px}
+.dir{white-space:nowrap}
+.vt.sev-warn .vs{color:var(--warn);font-weight:700}
+.vt.sev-crit .vs{color:var(--crit);font-weight:700}
+
+/* ---- every reading ---- */
+.grp{margin-bottom:18px;break-inside:avoid}
+.grp h2{font-size:12.5px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;border-bottom:2px solid var(--ink);padding-bottom:3px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.grp h2 span{font-weight:500;letter-spacing:0;text-transform:none;color:var(--ink2)}
+.lr{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:34px;border-bottom:1px solid var(--line)}
+.ll{color:var(--ink2);flex:none;max-width:55%}
+.lv{display:flex;gap:4px 12px;align-items:center;font-weight:600;min-width:0;justify-content:flex-end;flex-wrap:wrap}
+.lr.x{box-shadow:inset 4px 0 0 var(--ink2);padding-left:10px}
+.lr.x .ll{color:var(--ink)}
+.wait{font-size:13.5px;color:var(--ink2);padding:6px 0}
+.act{margin:3px 0}
+.note{font-size:13.5px;color:var(--ink2);border-bottom:1px solid var(--line);padding:4px 0 6px}
+.note .ic{margin-right:5px}
+.note dd{text-align:right}
+.note.ph-requested,.note.ph-sent,.note.ph-confirmed{color:var(--ink);font-weight:600}
+.note.ph-not_confirmed,.note.ph-unknown,.note.ph-dropped,.note.ph-refused{color:var(--warn);font-weight:650}
+.lvl.sev-warn{color:var(--warn)}
+.lvl.sev-crit{color:var(--crit)}
+.bar{width:70px;height:10px;border:1.5px solid var(--edge);flex:none}
+.bar rect{fill:var(--ink2)}
+.bar line{stroke:var(--ink);stroke-width:2;vector-effect:non-scaling-stroke}
+.bar.sev-warn rect{fill:var(--warn)}
+.bar.sev-crit rect{fill:var(--crit)}
+.ro{font-size:12.5px;color:var(--ink2);display:flex;gap:6px;align-items:center}
+
+/* ---- sign-in ---- */
+.signin{max-width:420px;margin:0 auto;padding:56px 20px}
+.signin h1{font-size:32px;font-weight:750;letter-spacing:-.02em}
+.signin form{display:grid;gap:10px;margin-top:22px}
+.signin label{font-weight:650}
+.signin input[type="password"]{min-height:48px;width:100%;padding:0 12px;font-size:16px;color:var(--ink);background:var(--surface);border:1.5px solid var(--edge);border-radius:4px}
+.signin .check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:500}
+.signin .check input{width:22px;height:22px;accent-color:var(--ink)}
+.signin .hint{font-size:13.5px;color:var(--ink2)}
+.signin .error{color:var(--crit);font-weight:650}
+.signin button{background:var(--ink);color:var(--bg);border-color:var(--ink);min-height:48px}
+
+@media (min-width:900px){
+  .top{padding:8px 24px}
+  .brand{font-size:17px}
+  .body{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 580px;gap:32px;padding:16px 24px 8px}
+  .verdict{padding:22px 24px 24px;gap:6px 22px}
+  .verdict .ic{font-size:84px}
+  .verdict h1{font-size:60px}
+  .verdict p{font-size:19px}
+  .verdict.has-more h1{font-size:46px}
+  .is h2{font-size:20px}
+  .is p{font-size:15px}
+  .vitals{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 26px;margin-top:auto}
+  .vv{font-size:44px;min-height:52px}
+  .vs{font-size:14.5px}
+  .ledger{columns:2;column-gap:28px}
+  .grp{margin-bottom:12px}
+  .lr{min-height:31px}
+  .foot{padding:6px 24px 8px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

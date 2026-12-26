@@ -21,6 +21,12 @@ Notable changes to camp-tender. The format follows
   each source.
 - The "Shore power data stale" warning also needs a value to have changed within
   10 s, because a stalled Watchdog integration repeats its last values.
+- A web UI, the Watch list, served by the gateway at `/` for phones and a wall
+  display. It leads with whether anything is wrong, works without the internet,
+  and has day and night themes. It has light controls, which stay hidden until
+  the gateway offers them. Pretend data from the mock coach says so on screen.
+  The API still listens on the Pi only. `CAMP_TENDER_NOT_FITTED` lists what the
+  coach does not have; anything else that is missing warns.
 - The API tells clients what they may offer to control and whether anything can
   send. On the real gateway that is nothing.
 - The mock coach's lights can be switched, through the real command path and on

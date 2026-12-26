@@ -110,6 +110,7 @@ async def test_nothing_but_the_two_lights_can_be_named(
 ) -> None:
     await bench.announce()
     snapshot = (await client.get("/api/v1/snapshot")).json()
+    assert snapshot["mock"] is True, "the screen must be able to say so"
     assert snapshot["commands_available"] is True
     both = {"actions": ["turn_on", "turn_off"]}
     assert snapshot["controls"] == {"light.interior": both, "light.awning": both}
@@ -212,6 +213,7 @@ async def test_the_real_gateway_offers_a_listed_light_but_cannot_switch_it(
         snapshot = (await client.get("/api/v1/snapshot")).json()
         assert set(snapshot["controls"]) == {"light.interior", "light.awning"}
         assert snapshot["commands_available"] is False
+        assert snapshot["mock"] is False
         assert (await send(client, LIGHT, "turn_on")).status_code == 503
         # Each layer by itself, so that one cannot hide the loss of another.
         with pytest.raises(ListenOnlyError):

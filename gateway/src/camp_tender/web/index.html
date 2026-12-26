@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>camp-tender</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<svg class="sprite" width="0" height="0" aria-hidden="true"><defs>
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.5 12.5l3 3 6-6.5"/></symbol>
+  <symbol id="i-stale" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.5l3.5 2"/></symbol>
+  <symbol id="i-na" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="3.2 3.2"/><path d="M6.5 17.5l11-11"/></symbol>
+  <symbol id="i-conflict" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M15.5 4.5l-7 15"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19zM12 10v4.5M12 17.4v.3"/></symbol>
+  <symbol id="i-crit" viewBox="0 0 24 24"><path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2zM12 7.5v6M12 16.5v.3"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-flat" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+</defs></svg>
+
+<main id="signin" class="signin" hidden>
+  <h1>camp-tender</h1>
+  <p>Enter the gateway's API token to see the coach.</p>
+  <form id="signin-form" method="post" autocomplete="off">
+    <label for="token">API token</label>
+    <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="signin-error">
+    <label class="check"><input id="remember" type="checkbox"> Remember on this device</label>
+    <p class="hint">Without this, the token is forgotten when the tab closes. Tick it only on a device that you trust.</p>
+    <p id="signin-error" class="error" role="alert"></p>
+    <button type="submit">Sign in</button>
+  </form>
+</main>
+
+<div id="app" class="app" hidden>
+  <div id="screen"></div>
+  <footer class="foot">
+    <div role="group" aria-label="Theme">
+      <button type="button" data-theme-choice="auto">Auto</button>
+      <button type="button" data-theme-choice="light">Day</button>
+      <button type="button" data-theme-choice="dark">Night</button>
+    </div>
+    <button type="button" id="signout">Sign out</button>
+  </footer>
+</div>
+
+<main id="broken" class="signin" role="alert" hidden>
+  <h1>This screen has stopped</h1>
+  <p>Something went wrong in the page, so it shows nothing rather than old readings. Reload it. If that does not help, use the factory panel.</p>
+</main>
+
+<noscript><p class="signin">This page needs JavaScript. The factory panel works without it.</p></noscript>
+
+<div id="say" class="sr say" aria-live="polite"></div>
+<div id="say-now" class="sr say" aria-live="assertive"></div>
+<div id="say-request" class="sr say" aria-live="polite"></div>
+</body>
+</html>

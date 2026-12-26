@@ -79,6 +79,10 @@ class Settings(BaseModel):
     # Readings that Home Assistant passes on, over the same broker and account.
     ha_readings_enabled: bool = False
 
+    # What this coach does not have: field IDs, or their first parts, such as "tank.grey_2" or
+    # "shore". Anything else that is missing is a fault, and the UI says so.
+    not_fitted: tuple[str, ...] = ()
+
     can_enabled: bool = False
     can_interface: str = Field(default="can0", pattern=r"^[A-Za-z0-9_-]{1,15}$")
     can_listen_only: bool = True
@@ -91,6 +95,13 @@ class Settings(BaseModel):
     gx_port: Port = 1883
     # TODO(M2): read it on the GX device under Settings, VRM online portal, VRM Portal ID.
     gx_portal_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+
+    @field_validator("not_fitted", mode="before")
+    @classmethod
+    def _split_names(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        return tuple(name.strip() for name in value.split(",") if name.strip())
 
     @field_validator("api_token")
     @classmethod

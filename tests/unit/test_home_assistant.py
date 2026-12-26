@@ -7,11 +7,13 @@ import json
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import aiomqtt
+import jinja2
 import pytest
 import yaml
 from camp_tender.config import ConfigError, Settings
@@ -265,6 +267,75 @@ def test_shore_ages_by_change_and_onecontrol_sends_no_age() -> None:
     assert payload.count("'age':") == 1
 
 
+class States(dict[str, Any]):
+    """``states.sensor["x"]`` in a template: None for an entity that does not exist."""
+
+    def __missing__(self, key: str) -> None:
+        return None
+
+
+NOW = datetime(2026, 12, 26, tzinfo=UTC)
+
+
+def rendered(sensors: dict[str, str], flags: dict[str, str], *, age: float = 1.0) -> dict[str, Any]:
+    """The real template, with stand-ins for the few things that Home Assistant adds."""
+
+    def entities(given: dict[str, str]) -> States:
+        when = NOW - timedelta(seconds=age)
+        return States({k: SimpleNamespace(state=v, last_updated=when) for k, v in given.items()})
+
+    def number(value: object, default: object) -> object:
+        try:
+            return float(str(value))
+        except ValueError:
+            return default
+
+    environment = jinja2.Environment(undefined=jinja2.StrictUndefined)  # noqa: S701 - not HTML
+    environment.filters |= {"float": number, "to_json": json.dumps}
+    states = SimpleNamespace(sensor=entities(sensors), binary_sensor=entities(flags))
+    text = environment.from_string(automation()["actions"][0]["data"]["payload"]).render(
+        states=states,
+        now=lambda: NOW,
+        is_state=lambda entity, wanted: flags.get(entity.partition(".")[2]) == wanted,
+    )
+    result = json.loads(text)
+    assert isinstance(result, dict)
+    return result
+
+
+HEALTHY = {"todo_m2_onecontrol_data_healthy": "on"}
+
+
+def test_the_template_leaves_out_what_does_not_exist_and_sends_null_for_what_is_offline() -> None:
+    sensors = {
+        "todo_m2_onecontrol_fresh_tank": "80",
+        "todo_m2_onecontrol_black_tank": "unavailable",
+        "todo_m2_onecontrol_slide": "Extended",
+        "todo_m2_onecontrol_awning": "unknown",
+        "todo_m2_watchdog_voltage_line_1": "120.5",
+        "todo_m2_watchdog_voltage_line_2": "unavailable",
+    }
+    flags = {"todo_m2_onecontrol_water_pump": "off", "todo_m2_onecontrol_furnace": "unavailable"}
+    assert rendered(sensors, HEALTHY | flags) == {
+        "shore.l1.voltage": {"value": 120.5, "age": 1.0},
+        "shore.l2.voltage": {"value": None, "age": 1.0},
+        "tank.fresh": {"value": 80.0},
+        "tank.black": {"value": None},
+        "position.slide": {"value": "extended"},
+        "position.awning": {"value": None},
+        "climate.furnace": {"value": None},
+        "water.pump": {"value": False},
+    }
+
+
+def test_the_template_vouches_for_nothing_while_onecontrol_is_unhealthy() -> None:
+    sensors = {"todo_m2_onecontrol_fresh_tank": "80", "todo_m2_watchdog_energy": "5"}
+    flags = {"todo_m2_onecontrol_data_healthy": "off", "todo_m2_onecontrol_water_pump": "on"}
+    sent = rendered(sensors, flags, age=9.0)
+    assert sent["tank.fresh"] == sent["water.pump"] == {"value": None}
+    assert sent["shore.energy"] == {"value": 5.0, "age": 9.0}, "it has its own age"
+
+
 def test_the_broker_lets_each_side_do_one_thing_with_the_topic() -> None:
     text = (REPO / "configs" / "mosquitto" / "acl.example").read_text(encoding="utf-8")
     user, found = "", []
@@ -291,12 +362,44 @@ def test_it_is_off_by_default_and_needs_the_broker() -> None:
         settings(CAMP_TENDER_HA_READINGS_ENABLED="true")
 
 
+def test_every_configured_source_is_listed_as_down_from_the_start() -> None:
+    """Else the UI could say "All normal" until the first connection attempt has failed."""
+    on = {"CAMP_TENDER_HA_READINGS_ENABLED": "true", "CAMP_TENDER_MQTT_ENABLED": "true"}
+    down = {
+        source: (status.connected, status.quality)
+        for source, status in Gateway(settings(**on), ()).store.sources().items()
+    }
+    assert down == dict.fromkeys((Source.BLE, Source.GX, Source.WATCHDOG), (False, None))
+    without = Gateway(settings(**on, CAMP_TENDER_NOT_FITTED="shore"), ()).store.sources()
+    assert Source.WATCHDOG not in without
+    with_can = Gateway(settings(CAMP_TENDER_CAN_ENABLED="true"), ()).store.sources()
+    assert with_can[Source.IDS_CAN].connected is False
+
+
+def test_what_is_not_fitted_has_no_record_and_no_source() -> None:
+    on = {"CAMP_TENDER_HA_READINGS_ENABLED": "true", "CAMP_TENDER_MQTT_ENABLED": "true"}
+    gateway = Gateway(settings(**on, CAMP_TENDER_NOT_FITTED="shore, tank.grey_2,solar.power"), ())
+    names = {record.logical_device_id for record in gateway.store.snapshot().records}
+    assert not any(name.startswith("shore.") for name in names)
+    assert {"tank.grey_1", "solar.current"} <= names
+    assert not {"tank.grey_2", "solar.power"} & names
+    assert gateway.ha is not None
+    assert gateway.ha._sources == [Source.BLE], "else the Watchdog would look dead"
+
+
+@pytest.mark.parametrize("name", ["tank.gray_2", "tank.grey", "shore.", "*", "light.kitchen"])
+def test_a_mistyped_not_fitted_stops_startup(name: str) -> None:
+    with pytest.raises(ConfigError, match="NOT_FITTED names"):
+        Gateway(settings(CAMP_TENDER_NOT_FITTED=name), ())
+
+
 async def test_the_gateway_takes_the_readings_and_does_not_send_them_back() -> None:
     on = {"CAMP_TENDER_HA_READINGS_ENABLED": "true", "CAMP_TENDER_MQTT_ENABLED": "true"}
     gateway = Gateway(settings(**on), ())
     assert gateway.ha is not None
     assert gateway.publisher is not None
     body = json.dumps({TANK: {"value": 80, "age": 0}, VOLTS: {"value": 120.5, "age": 0}})
+    gateway.ha._set_link(True)
     gateway.ha.handle_message(READINGS_TOPIC, body, retained=False)
     record = gateway.store.get(TANK)
     assert record is not None

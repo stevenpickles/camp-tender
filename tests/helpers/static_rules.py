@@ -172,12 +172,14 @@ def mock_gateway_problems(source: str) -> list[str]:
         if isinstance(node, ast.ClassDef):
             methods = {f.name for f in node.body if isinstance(f, ast.FunctionDef)}
             extra = methods - allowed.get(node.name, set())
-            if (
-                node.name not in allowed
-                or extra
-                or len(methods) != len(node.body) - (ast.get_docstring(node) is not None)
-            ):
-                found.append(f"class {node.name} has more than parts: {sorted(extra)}")
+            rest = [
+                ast.unparse(part)
+                for part in node.body
+                if not isinstance(part, ast.FunctionDef)
+                and not (isinstance(part, ast.Expr) and isinstance(part.value, ast.Constant))
+            ]
+            if node.name not in allowed or extra or rest not in ([], ["mock = True"]):
+                found.append(f"class {node.name} has more than parts: {sorted(extra)} {rest}")
     return found
 
 
@@ -480,3 +482,27 @@ def _in_the_mocks_folders(
         return False
     path = posixpath.normpath(posixpath.join("mock_coach", source))
     return any(path == folder or path.startswith(folder + "/") for folder in folders)
+
+
+def web_problems(name: str, text: str) -> list[str]:
+    """The web UI stays on this gateway, and nothing it receives can become markup or code."""
+    rules = {
+        r"(?:https?|wss?):?//(?!www\.w3\.org/2000/svg\b)[\w.]": "names another host",
+        r"""["'(=]//\w""": "names another host",
+        r"@import": "loads another style sheet",
+        r"\b(?:inner|outer)HTML\b|insertAdjacentHTML|setHTML": "makes markup",
+        r"createContextualFragment|\bDOMParser\b|document\.write|\bsrcdoc\b": "makes markup",
+        r"\beval\(|\bnew Function\b|\bjavascript:|\bimport\(": "makes code",
+        r"Math\.random\(\)": "is not random enough for an ID",
+    }
+    if name.endswith((".html", ".svg")):
+        rules |= {
+            r"<script(?![^>]*\ssrc=)": "has an inline script",
+            r"<style|\sstyle=": "has an inline style",
+            r"\son\w+\s*=": "has an inline handler",
+        }
+    return [
+        f"{name}:{text.count(chr(10), 0, match.start()) + 1} {problem}: {match.group()!r}"
+        for pattern, problem in rules.items()
+        for match in re.finditer(pattern, text, re.IGNORECASE)
+    ]

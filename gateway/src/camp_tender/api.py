@@ -33,6 +33,7 @@ from camp_tender.models import (
     StateValue,
 )
 from camp_tender.state_store import Delta, Snapshot, StateStore
+from camp_tender.web_ui import add_routes, is_open
 
 logger = logging.getLogger(__name__)
 
@@ -100,8 +101,9 @@ class _Auth:
 
 
 class _RequireBearer:
-    """Guards every HTTP path but /healthz, unknown ones included, so a new route starts closed.
+    """Guards every HTTP path, unknown ones included, so a new route starts closed.
 
+    The exceptions are /healthz and the web UI's own files, each by its exact path.
     WebSockets authenticate in their own handler, because browsers cannot set headers there.
     """
 
@@ -110,7 +112,9 @@ class _RequireBearer:
         self._auth = auth
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"] != "/healthz":
+        if scope["type"] == "http" and not (
+            scope["path"] == "/healthz" or is_open(scope["method"], scope["path"])
+        ):
             refusal = self._refusal(Headers(scope=scope))
             if refusal is not None:
                 await refusal(scope, receive, send)
@@ -172,6 +176,7 @@ def create_app(
     gatekeeper: Gatekeeper,
     command_driver: CommandDriver | None,
     token: str,
+    mock: bool = False,
     clock: Callable[[], float] = time.monotonic,
     heartbeat_s: float = HEARTBEAT_S,
     auth_timeout_s: float = AUTH_TIMEOUT_S,
@@ -179,10 +184,12 @@ def create_app(
     auth = _Auth(token)
     app = FastAPI(title="camp-tender", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(_RequireBearer, auth=auth)
+    add_routes(app)
 
     def _command_state() -> dict[str, Any]:
         reason = gatekeeper.inhibit_reason
         return {
+            "mock": mock,
             "commands_inhibited": reason is not None,
             "inhibit_reason": reason,
             "commands_available": command_driver is not None and command_driver.can_transmit,
