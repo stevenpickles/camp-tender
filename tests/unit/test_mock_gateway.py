@@ -173,6 +173,8 @@ def test_the_mock_gateway_only_swaps_parts_in() -> None:
         ),
         ("class MockGateway(", "class Driver(IdsCanDriver):\n    pass\n\n\nclass MockGateway("),
         ("return SocketCanBus(interface, listen_only=False)", "return can.Bus(interface)"),
+        ("class MockGateway(", "def write(bus):\n    bus.put()\n\n\nclass MockGateway("),
+        ("class MockGateway(", "IdsCanDriver._transmit = print\n\n\nclass MockGateway("),
         ("    def _make_inventory(", "    execute = None\n\n    def _make_inventory("),
     ],
 )

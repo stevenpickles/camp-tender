@@ -152,6 +152,18 @@ def mock_gateway_problems(source: str) -> list[str]:
     calls = [ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)]
     if openers or calls.count("SocketCanBus") != 1:
         found.append(f"opens a bus itself: {openers}")
+    names = {"MOCK_GATEWAY_ADDRESS", "DEVICE_CLASSES", "ALLOWLIST", "_light"}
+    for statement in tree.body:
+        match statement:
+            case ast.Import() | ast.ImportFrom() | ast.ClassDef() | ast.Expr(ast.Constant()):
+                continue  # classes are checked below
+            case ast.Assign([ast.Name(name)]) | ast.FunctionDef(name) if name in names:
+                continue
+            case ast.If() if ast.unparse(statement) == (
+                "if __name__ == '__main__':\n    main.run(MockGateway)"
+            ):
+                continue
+        found.append(f"line {statement.lineno} is not a known part")
     allowed = {
         "MockLightEncoder": {"encode"},
         "MockGateway": {"__init__", "_make_inventory", "_make_can", "_open_bus"},
