@@ -303,8 +303,11 @@ entities out of the recorder. Until then the dashboard's shore power entities sh
          `docker compose restart mosquitto`.
       2. Home Assistant's MQTT integration is connected as `homeassistant`, with retain left off.
       3. The names in the `camp_tender_send_readings` automation are the real IDs. One without a **read-only** entity
-         keeps its placeholder and stays unavailable. **Never enable a writable entity for this.**
+         keeps its placeholder and is not available. **Never enable a writable entity for this.**
       4. `CAMP_TENDER_HA_READINGS_ENABLED=true` in `.env`. The gateway itself still starts only with M1B.
+      5. `CAMP_TENDER_NOT_FITTED` in `.env` lists only what this coach really does not have, and `shore` until the
+         Watchdog is added at M4. List: ____________ **Take `shore` out again at M4.** While it is there, nothing warns
+         about shore power.
 - [ ] The recorder leaves out action and automation events (`configuration.yaml`), or this would fill the SD card. So the
       logbook cannot say which action changed something.
 - [ ] `CAMP_TENDER_API_HOST` is `127.0.0.1`. The router forwards no port to the Pi (8123, 8099 or 1883).
@@ -432,6 +435,7 @@ before relying on either. All write entities stay disabled, and the phones' OneC
       clears once data arrives. This removes the entities, so it tests a missing value. A frozen value older
       than 10 s, and a negative age (the clock stepping back), cannot be forced here: both were checked only
       in the pinned image, before M0.
+- [ ] `shore` is out of `CAMP_TENDER_NOT_FITTED` (section 9), and the gateway shows shore readings.
 - [ ] **A stalled link.** Take the Watchdog out of radio range, or wrap it, without switching it off. Watch the gateway's
       `shore.l1.voltage`: stale after ______ s, unavailable after ______ s. **Pass:** once stale, it does not turn valid
       again until the link is really back, apart from at most 6 s after a reconnect. That can repeat at each failed

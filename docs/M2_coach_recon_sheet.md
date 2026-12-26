@@ -188,6 +188,10 @@ Start: ____________  End: ____________
       If it does not, restart Home Assistant and write it down: ____________
 - [ ] The gateway's view, if it runs. Break the OneControl link once, by moving the Pi out of range. Its tank readings turn
       unavailable after ______ s (up to about 37 s is expected), and never show 0.
+- [ ] Restart the gateway, then open its web UI in a browser that has never signed in. No reading says "never reported",
+      and every tank that the coach has shows a level. Not so: ____________
+- [ ] With the OneControl link broken, restart Home Assistant. The tanks show as missing sensors or a dead OneControl.
+      They do not turn into "never reported", and it never says "All normal". Seen: ____________
 - [ ] Look for a frozen value: compare a tank with the panel before and after it really changes. Did Home Assistant
       follow? ☐ yes ☐ no. Time taken: ______
 - [ ] OCTP worked normally all through the soak. Notes: ____________

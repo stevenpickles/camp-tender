@@ -180,6 +180,10 @@ template:
 # still look fresh. A reading that is missing, or whose age is below 0 because the clock
 # moved, goes out as null: never 0 and never its last value.
 #
+# One whose entity does not exist is left out, so that the gateway can say "never reported,
+# check its name" and not "sensor dead". Home Assistant keeps the entity of a device that is
+# only offline, as unavailable.
+#
 # OneControl values change rarely, so their age says nothing and none is sent. The
 # integration's own "Data Healthy" sensor vouches for them instead.
 #
