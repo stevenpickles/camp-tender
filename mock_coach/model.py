@@ -1,0 +1,110 @@
+"""The pretend coach itself: one electrical system, tanks, and equipment states.
+
+The numbers are plausible, not measured. They agree with each other (what the inverter
+draws leaves the battery), so a wrong sign or a swapped leg shows up on a dashboard.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from enum import StrEnum
+
+BATTERY_WH = 7000.0
+LOAD_W = (350.0, 220.0)
+AIR_CONDITIONER_W = 1350.0
+
+
+class Scenario(StrEnum):
+    """What is wrong with the coach right now."""
+
+    NORMAL = "normal"
+    SHORE_LOST = "shore-lost"
+    WATCHDOG_GONE = "watchdog-gone"
+    WATCHDOG_FROZEN = "watchdog-frozen"
+    ONECONTROL_GONE = "onecontrol-gone"
+    TANK_SENSOR_FAILED = "tank-sensor-failed"
+    GX_SILENT = "gx-silent"
+    GX_BATTERY_INVALID = "gx-battery-invalid"
+    CAN_SILENT = "can-silent"
+    CAN_ADDRESS_SWAP = "can-address-swap"
+
+
+class Coach:
+    """Steps through simulated time. ``speed`` is simulated seconds per real second."""
+
+    def __init__(self, *, speed: float = 60.0, seed: int | None = None) -> None:
+        if not 0 < speed <= 3600:
+            raise ValueError("speed must be above 0 and at most 3600")
+        self._speed = speed
+        self._random = random.Random(seed)  # noqa: S311 - sensor noise, not a secret
+        self.scenario = Scenario.NORMAL
+        self.seconds = 9 * 3600.0  # starts at 09:00
+        self.soc = 72.0
+        self.energy_kwh = 1234.0
+        self.tanks = {"fresh": 80.0, "grey_1": 15.0, "grey_2": 10.0, "black": 20.0}
+        self.volts = (0.0, 0.0)
+        self.watts = (0.0, 0.0)
+        self.solar_w = 0.0
+        self.battery_w = 0.0
+        self.step(0.0)
+
+    @property
+    def shore(self) -> bool:
+        return self.scenario is not Scenario.SHORE_LOST
+
+    @property
+    def hour(self) -> float:
+        return self.seconds / 3600 % 24
+
+    @property
+    def lights(self) -> bool:
+        return self.hour >= 18 or self.hour < 6
+
+    @property
+    def cooling(self) -> bool:
+        """The air conditioner: 10 minutes on, 10 off, in the afternoon and on shore power."""
+        return self.shore and 11 <= self.hour < 20 and self.seconds % 1200 < 600
+
+    @property
+    def battery_v(self) -> float:
+        """12 V nominal is an assumption. TODO(M2): the coach's battery and its voltage."""
+        return 12.6 + 0.008 * self.soc + self.battery_w / 5000
+
+    def step(self, real_seconds: float) -> None:
+        elapsed = real_seconds * self._speed
+        self.seconds += elapsed
+        hours = elapsed / 3600
+
+        load = [watts + self._noise(8) for watts in LOAD_W]
+        load[1] += 120.0 if self.lights else 0.0
+        load[0] += AIR_CONDITIONER_W if self.cooling else 0.0
+        self.watts = (load[0], load[1])
+        self.volts = (120.5 + self._noise(0.6), 119.8 + self._noise(0.6))
+
+        daylight = math.sin(math.pi * (self.hour - 6) / 12)
+        self.solar_w = max(0.0, 780 * daylight + self._noise(10)) if daylight > 0 else 0.0
+        if self.shore:
+            # The charger tapers as the battery fills, and the shore carries the loads.
+            self.battery_w = self.solar_w + max(0.0, min(600.0, 40 * (100 - self.soc)))
+            self.energy_kwh += sum(self.watts) * hours / 1000
+        else:
+            self.battery_w = self.solar_w - sum(self.watts) / 0.9
+        if self.soc >= 100 and self.battery_w > 0:
+            self.battery_w = 0.0
+        self.soc = min(100.0, max(5.0, self.soc + 100 * self.battery_w * hours / BATTERY_WH))
+
+        used = 1.5 * hours
+        self.tanks["fresh"] = _refill(self.tanks["fresh"] - used, empty=True)
+        for name, share in (("grey_1", 0.6), ("grey_2", 0.5), ("black", 0.4)):
+            self.tanks[name] = _refill(self.tanks[name] + used * share, empty=False)
+
+    def _noise(self, size: float) -> float:
+        return self._random.uniform(-size, size)
+
+
+def _refill(level: float, *, empty: bool) -> float:
+    """Someone fills or dumps a tank before it reaches the end of its range."""
+    if empty:
+        return 95.0 if level < 5 else level
+    return 5.0 if level > 95 else level

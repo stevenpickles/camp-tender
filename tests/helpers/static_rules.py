@@ -322,3 +322,33 @@ def can0_device_problems(unit: str, udev: str) -> list[str]:
     if names and names[0] in others:
         found.append(f"the udev rule puts can0 and can1 on {names[0]}")
     return found
+
+
+def mock_compose_problems(text: str) -> list[str]:
+    """The mock stack must not be able to reach the real one, whatever its code does.
+
+    Its pretend nodes send on a CAN bus. Sharing no namespace with the host is what makes
+    that bus certain not to be can0.
+    """
+    found = []
+    services: dict[str, Any] = yaml.safe_load(text)["services"]
+    holders = [n for n, s in services.items() if "NET_ADMIN" in map(str, s.get("cap_add", []))]
+    if len(holders) != 1:
+        found.append(f"{len(holders)} services have NET_ADMIN, expected only the bus")
+    for name, service in services.items():
+        for key in ("privileged", "devices", "pid", "ipc", "networks", "extends"):
+            if key in service:
+                found.append(f"{name}: {key}")
+        mode = service.get("network_mode")
+        if mode is not None and mode not in {f"service:{holder}" for holder in holders}:
+            found.append(f"{name}: network_mode {mode}")
+        for port in service.get("ports", []):
+            if not str(port).startswith("127.0.0.1:"):
+                found.append(f"{name}: port {port} is not on loopback only")
+        for volume in service.get("volumes", []):
+            if not re.match(r"\.{1,2}/", str(volume)):
+                found.append(f"{name}: mounts {volume} from outside the repository")
+        image = str(service.get("image", ""))
+        if image != "camp-tender:mock" and "@sha256:" not in image:
+            found.append(f"{name}: image {image!r} has no digest")
+    return found

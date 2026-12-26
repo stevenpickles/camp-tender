@@ -1,0 +1,132 @@
+# The whole system against a pretend coach. See docs/MOCK_COACH.md.
+#
+#   docker compose -f mock_coach/docker-compose.yml up -d --build
+#
+# A separate project with its own network, broker and data. It never uses the host's
+# network, so can0 does not exist for anything here: `can-bus` makes a virtual CAN bus
+# inside its own network namespace, and the gateway and the pretend coach share that.
+# Everything published is on 127.0.0.1 only.
+
+name: camp-tender-mock
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  can-bus:
+    image: eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+    # Only for its shell and `ip`. NET_ADMIN reaches this private namespace, not the host.
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        ip link show vcan0 >/dev/null 2>&1 || ip link add dev vcan0 type vcan;
+        ip link set vcan0 up && exec sleep infinity
+    user: "0:0"
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    # The gateway's API. It is published here because the gateway uses this namespace.
+    ports: ["127.0.0.1:18099:8099"]
+    healthcheck:
+      test: [CMD-SHELL, "ip link show up dev vcan0 | grep -q vcan0"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+
+  broker:
+    image: eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+    user: "1883:1883"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: ["/mosquitto/data:uid=1883,gid=1883,size=8m", "/mosquitto/log:uid=1883,gid=1883,size=1m"]
+    volumes: ["./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
+    healthcheck:
+      test: [CMD-SHELL, "grep -qE ':075B [0-9A-F]+:0000 0A' /proc/net/tcp /proc/net/tcp6"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+
+  gateway:
+    build: {context: .., dockerfile: gateway/Dockerfile}
+    image: camp-tender:mock
+    pull_policy: build
+    network_mode: service:can-bus
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    depends_on: &ready
+      can-bus: {condition: service_healthy}
+      broker: {condition: service_healthy}
+    environment:
+      CAMP_TENDER_CAN_ENABLED: "true"
+      CAMP_TENDER_CAN_LISTEN_ONLY: "true"
+      CAMP_TENDER_CAN_INTERFACE: vcan0
+      CAMP_TENDER_CAN_LOCK_PATH: /tmp/vcan0.lock
+      CAMP_TENDER_API_TOKEN_FILE: /run/secrets/api_token
+      CAMP_TENDER_API_HOST: 0.0.0.0
+      CAMP_TENDER_MQTT_ENABLED: "true"
+      CAMP_TENDER_MQTT_HOST: broker
+      CAMP_TENDER_GX_ENABLED: "true"
+      CAMP_TENDER_GX_HOST: broker
+      CAMP_TENDER_GX_PORTAL_ID: mock0gx0portal
+    secrets: [api_token]
+    logging: *logging
+
+  coach:
+    image: camp-tender:mock
+    pull_policy: never
+    network_mode: service:can-bus
+    restart: unless-stopped
+    entrypoint: [python, -m, mock_coach]
+    command: [run]
+    working_dir: /mock
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: ["/tmp:size=1m,mode=1777"]
+    volumes: ["./:/mock/mock_coach:ro"]
+    healthcheck: {disable: true}
+    depends_on:
+      <<: *ready
+      gateway: {condition: service_started}
+    environment:
+      MOCK_BROKER: broker
+      MOCK_CAN: vcan0
+      # Simulated seconds per real second. 60 plays a day in 24 minutes.
+      MOCK_SPEED: ${MOCK_SPEED:-60}
+    logging: *logging
+
+  homeassistant:
+    image: homeassistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+    restart: unless-stopped
+    ports: ["127.0.0.1:18123:8123"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - ../data/mock/homeassistant:/config
+      # The real configuration and dashboard, which is the point.
+      - ../configs/homeassistant/configuration.yaml:/config/configuration.yaml:ro
+      - ../configs/homeassistant/dashboards:/config/dashboards:ro
+    depends_on:
+      broker: {condition: service_healthy}
+    stop_grace_period: 2m
+    logging: *logging
+
+secrets:
+  api_token:
+    file: ../data/mock/api_token

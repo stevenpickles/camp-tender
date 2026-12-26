@@ -33,6 +33,8 @@ from camp_tender.protocol.ids_can_codec import (
     NodeInventory,
 )
 
+from mock_coach import can_nodes
+from mock_coach.model import Scenario
 from tests.helpers.fakes import announce, directed, until
 from tests.helpers.gate import entry, request_for
 from tests.unit.test_ids_can_driver import LIGHTS, MOTOR, RELAY, BenchEncoder
@@ -241,3 +243,18 @@ def test_real_identity_is_what_arrives(vcan0: str, peer: Peer) -> None:
         assert (node.address, node.identity.product_id) == (0x40, 0xBEEF)
     finally:
         bus.shutdown()
+
+
+def test_the_pretend_coach_is_understood_over_a_real_socket(vcan0: str) -> None:
+    pretend = can_nodes.open_mock_bus(vcan0)
+    inventory = NodeInventory()
+    bus = SocketCanBus(vcan0)
+    try:
+        for can_id, data in can_nodes.announcements(Scenario.NORMAL):
+            pretend.send(can.Message(arbitration_id=can_id, is_extended_id=False, data=data))
+        while (frame := bus.recv(0.2)) is not None:
+            inventory.observe(frame)
+    finally:
+        bus.shutdown()
+        pretend.shutdown()
+    assert {n.address for n in inventory.nodes} == {n.address for n in can_nodes.NODES.values()}
