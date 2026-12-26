@@ -95,16 +95,38 @@ async def body(client: httpx.AsyncClient, **changes: Any) -> dict[str, Any]:
 
 # --- authentication ---
 
+# Everything that answers without a token, spelled out: a new open path must be added here too.
+WEB = [
+    "/",
+    "/style.css",
+    "/icon.svg",
+    "/app.mjs",
+    "/catalog.mjs",
+    "/clock.mjs",
+    "/commands.mjs",
+    "/dom.mjs",
+    "/exceptions.mjs",
+    "/format.mjs",
+    "/limits.mjs",
+    "/link.mjs",
+    "/protocol.mjs",
+    "/readings.mjs",
+    "/token.mjs",
+    "/view.mjs",
+]
+OPEN = {("GET", "/healthz")} | {(method, path) for path in WEB for method in ("GET", "HEAD")}
+
 
 async def test_every_route_needs_the_token(app: FastAPI, driver: RecordingDriver) -> None:
     routes = [
         (method, route.path)
         for route in app.routes
         for method in getattr(route, "methods", None) or ()
-        if route.path != "/healthz"
+        if (method, route.path) not in OPEN
     ]
     assert {("GET", SNAPSHOT), ("POST", TICKETS), ("POST", COMMANDS)} <= set(routes)
     routes += [("GET", "/docs"), ("GET", "/openapi.json"), ("GET", "/no/such/path")]
+    routes += [("POST", path) for path in WEB]
     wrong = [
         {},
         {"Authorization": ""},

@@ -139,6 +139,9 @@ def test_the_image_starts_locked_down_and_serves_the_api(gateway: str) -> None:
     assert mounts == {("/run/secrets/api_token", False), ("/run/secrets/mqtt_password", False)}
 
     assert get(gateway, "/healthz") == (200, {"status": "ok"})
+    # The web UI's files are read at startup, so an image without them would not get this far.
+    page = docker("exec", gateway, "python", "-c", REQUEST, "/")
+    assert page.stdout.startswith("200 <!DOCTYPE html>"), page.stderr
     assert get(gateway, "/api/v1/snapshot")[0] == 401
     # The token came from the secret file.
     status, snapshot = get(gateway, "/api/v1/snapshot", TOKEN)
