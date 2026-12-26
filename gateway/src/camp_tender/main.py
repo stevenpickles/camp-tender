@@ -143,7 +143,7 @@ class Gateway:
         return NodeInventory()
 
     def _make_can(self) -> IdsCanDriver:
-        """Listen-only, whatever ``settings`` says: it cannot say anything else."""
+        """Listen-only: ``Settings`` refuses anything else. A subclass may differ."""
         settings = self._settings
         return IdsCanDriver(
             bus_factory=lambda: SocketCanBus(
@@ -290,7 +290,7 @@ async def _main(
 def run(
     build: Callable[[Settings, tuple[AllowlistEntry, ...]], Gateway] | None = None,
 ) -> None:
-    """``build`` is for the mock coach, which runs a gateway of its own kind."""
+    """The installed program never passes ``build``: it always runs the real ``Gateway``."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )

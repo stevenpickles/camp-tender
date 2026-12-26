@@ -48,6 +48,10 @@ NODES = {
 }
 
 
+SWAPPED_LIGHT = "interior_lights"
+"""Whose address a motor takes in ``can-address-swap``."""
+
+
 class NotAMockBusError(RuntimeError):
     """The interface is not a virtual one, so the mock must not send on it."""
 
@@ -69,7 +73,7 @@ def announcements(scenario: Scenario) -> list[tuple[int, bytes]]:
     frames = [announcement(node) for node in NODES.values()]
     if scenario is Scenario.CAN_ADDRESS_SWAP:
         # The hazard the gatekeeper exists for: a motor turns up at a light's address.
-        light, motor = NODES["interior_lights"], NODES["slide"]
+        light, motor = NODES[SWAPPED_LIGHT], NODES["slide"]
         frames.append(announcement(Node(light.address, motor.device_type, motor.function)))
     return frames
 
@@ -89,6 +93,18 @@ def command_target(can_id: int, extended: bool, data: bytes) -> tuple[str, bool]
     return None if name is None else (name, message_data == 1)
 
 
+def require_virtual(interface: str, read: Callable[[str], LinkInfo | None] = read_link) -> None:
+    """Raise unless the kernel says that ``interface`` is a virtual bus.
+
+    The mock's own lock. The gateway blocks real interfaces too, but M5 is meant to relax
+    that one. This one must never be relaxed.
+    """
+    info = read(interface)
+    if info is None or info.kind != "vcan":
+        kind = "unknown" if info is None else info.kind
+        raise NotAMockBusError(f"{interface} is {kind}, not vcan: the mock never sends on it")
+
+
 def open_mock_bus(
     interface: str,
     *,
@@ -96,10 +112,7 @@ def open_mock_bus(
     opener: Callable[[str], Any] | None = None,
 ) -> Any:
     """Open ``interface`` for sending, but only if the kernel says it is a virtual bus."""
-    info = read(interface)
-    if info is None or info.kind != "vcan":
-        kind = "unknown" if info is None else info.kind
-        raise NotAMockBusError(f"{interface} is {kind}, not vcan: the mock never sends on it")
+    require_virtual(interface, read)
     if opener is None:
         import can
 

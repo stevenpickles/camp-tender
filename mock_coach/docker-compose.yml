@@ -75,7 +75,6 @@ services:
       broker: {condition: service_healthy}
     environment:
       CAMP_TENDER_CAN_ENABLED: "true"
-      CAMP_TENDER_CAN_LISTEN_ONLY: "true"
       CAMP_TENDER_CAN_INTERFACE: vcan0
       CAMP_TENDER_CAN_LOCK_PATH: /tmp/vcan0.lock
       CAMP_TENDER_API_TOKEN_FILE: /run/secrets/api_token

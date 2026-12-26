@@ -61,11 +61,12 @@ def obey(coach: Coach, can_id: int, extended: bool, data: bytes) -> None:
     if command is None:
         return
     name, on = command
-    if name in LIGHTS:
+    swapped = coach.scenario is Scenario.CAN_ADDRESS_SWAP and name == can_nodes.SWAPPED_LIGHT
+    if name in LIGHTS and not swapped:
         logger.info("%s told to switch %s", name, "on" if on else "off")
         coach.switch(name, on)
     else:
-        logger.error("DANGER: a command reached %s, which is not a light", name)
+        logger.error("DANGER: a command reached the address of a motor (%s)", name)
 
 
 async def _listen(bus: Any, coach: Coach) -> None:
