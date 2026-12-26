@@ -145,7 +145,8 @@ Read the BLE name in a phone scanner app or the Hughes app:
 ## 8. Mounting and RF
 
 - [ ] Pi location: ____________  Distance to OCTP: ______  to Watchdog: ______
-- [ ] 12 V source with a fuse close by: ____________  Lowest and highest temperature there: ______ / ______
+- [ ] 12 V source: ____________  Room for the converter's 5 A fuse right next to it? ☐ yes ☐ no
+- [ ] Lowest and highest temperature there: ______ / ______
 - [ ] Metal between the Pi and either BLE device? ____________
 - [ ] Ethernet possible? ☐ yes ☐ no
 
@@ -226,6 +227,7 @@ Remove location data, and cover PINs and serials, before sharing any photo.
 ## Result
 
 - [ ] Everything is filled in or marked "not found".
+- [ ] The converter questions in [M1](M1_bench_qualification.md), A7, are answered, and none with "nothing" or "not known".
 - [ ] Problems to solve before M3: ________________________________
 
 Name: ____________  Date: ____________
