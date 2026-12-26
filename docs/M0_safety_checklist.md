@@ -30,6 +30,43 @@ The factory panel keeps working through all of this.
       asks for device IDs about every 3 s. That is normal app behavior, not an equipment command. Disable
       the integration before taking a clean M3 capture.
 
+### 1a. The Pi itself
+
+Once per SD card, before section 2. Written from the bench Pi on 2026-12-26: a Pi 4B with the Raspberry Pi OS trixie
+desktop image, kernel `6.18.65+rpt-rpi-v8`. On another image a step may have nothing to do. Write that down and go on.
+
+- [ ] Record the host: `uname -a`, `cat /proc/device-tree/model` and `vcgencmd version`. Result: ____________
+- [ ] The bootloader is current: `sudo rpi-eeprom-update`. If it says an update is available, run
+      `sudo rpi-eeprom-update -a`, reboot and check again. Result: ____________
+- [ ] Nobody is logged in automatically: `sudo raspi-config nonint do_boot_behaviour B1`, then reboot. The desktop image
+      ships with both the console and the desktop logging in by themselves. B1 stops the desktop from starting, but
+      `/etc/lightdm/lightdm.conf` keeps its `autologin-user` line, so turning the desktop back on brings that back.
+      Section 4 checks the console again.
+- [ ] Turn off the services the gateway does not use. The desktop image runs rpcbind on port 111 on every interface:
+
+```
+sudo systemctl disable --now rpcbind.service rpcbind.socket cups.service cups.socket cups.path
+sudo ss -tlnp
+```
+
+  **Pass:** only `sshd` is listening on an outside address (port 22). Once Docker is installed, `containerd` also
+  listens, on `127.0.0.1` only. Result: ____________
+- [ ] Bluetooth is not blocked. Home Assistant cannot use a blocked adapter, and the desktop image may ship it blocked.
+      `sudo rfkill unblock bluetooth`, reboot, then `rfkill list bluetooth`. **Pass:** `Soft blocked: no` after the reboot,
+      which shows the setting is kept. Result: ____________
+- [ ] The hardware watchdog is on: `dmesg | grep -i 'hardware watchdog'` names the BCM2835 watchdog, and the next line
+      gives the timeout. Raspberry Pi OS turns it on in `/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf`. It
+      resets a Pi that hangs, which is safe because nothing is replayed after a reboot. Result: ____________
+- [ ] Docker from Debian's own archive, which the Pi already trusts and which gets fixes through `debian-security`:
+
+```
+sudo apt install docker.io docker-compose
+sudo usermod -aG docker "$USER"
+```
+
+  Log in again. Membership of `docker` is as good as root on this Pi. **Pass:** `docker compose version` prints a
+  version. Result: ____________
+
 ## 2. Back up, and prove the backup restores
 
 - [ ] Update Home Assistant first. 2026.11 or later is needed for the Marketplace. The Home Assistant site
