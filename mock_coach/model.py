@@ -44,9 +44,9 @@ class Coach:
         self.scenario = Scenario.NORMAL
         self.seconds = 9 * 3600.0  # starts at 09:00
         self.soc = 72.0
-        # Follows the date, so restarting the mock never makes the meter run backwards.
-        # The factor is more than the coach can use in simulated time.
-        self.energy_kwh = (time.time() - METER_ZERO) / 3600 * speed * 8.0
+        # Follows the date, so a restart at the same speed moves the meter forward, not back.
+        # A slower speed, or a clock that starts too early, can still move it back.
+        self.energy_kwh = max(0.0, (time.time() - METER_ZERO) / 3600 * speed * 8.0)
         self.tanks = {"fresh": 80.0, "grey_1": 15.0, "grey_2": 10.0, "black": 20.0}
         self.volts = (0.0, 0.0)
         self.watts = (0.0, 0.0)

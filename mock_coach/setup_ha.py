@@ -62,7 +62,8 @@ def steps_left(limit_s: float = 600) -> set[str]:
             now = time.monotonic()
             if isinstance(exc, CallFailedError) and exc.status == 404:
                 # Home Assistant drops the page when it restarts after onboarding.
-                missing_since = missing_since or now
+                if missing_since is None:
+                    missing_since = now
                 if now - missing_since >= GONE_FOR_S:
                     return set()
             else:

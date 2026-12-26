@@ -52,8 +52,8 @@ ssh -L 18123:127.0.0.1:18123 -L 18099:127.0.0.1:18099 <user>@<pi>
 Then open <http://localhost:18123> and choose **Camp Tender** in the sidebar. The password is in
 `data/mock/ha_password` on the Pi. The gateway's API is on port 18099, with the token in `data/mock/api_token`.
 
-A day passes in 24 minutes. For real time, start it with `MOCK_SPEED=1`. Restarting the `coach` service resets the battery
-and tanks, and the energy meter jumps forward.
+A day passes in 24 minutes. For real time, start it with `MOCK_SPEED=1`. Restarting the `coach` service resets the
+battery and tanks, and the energy meter jumps: forward, or back if you chose a slower speed.
 
 ## Break something
 

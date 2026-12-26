@@ -110,7 +110,8 @@ def test_running_it_again_changes_nothing(pretend: PretendHomeAssistant, restart
 def test_a_page_missing_only_while_starting_does_not_mean_finished(
     pretend: PretendHomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    answers = iter([404, 404, 503, 404])
+    # 404 for longer than GONE_FOR_S in all, but never without a break.
+    answers = iter([404] * 5 + [503] + [404] * 5)
 
     def starting(path: str, *args: Any, **kwargs: Any) -> Any:
         if (status := next(answers, None)) is not None:
