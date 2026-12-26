@@ -32,31 +32,41 @@ The factory panel keeps working through all of this.
 
 ### 1a. The Pi itself
 
-Once per SD card, before section 2. Written from the bench Pi on 2026-12-26: a Pi 4B with the Raspberry Pi OS trixie
-desktop image, kernel `6.18.65+rpt-rpi-v8`. On another image a step may have nothing to do. Write that down and go on.
+Before section 2, for each new SD card, and for each new Pi (the bootloader lives on the board). Written from the
+bench Pi on 2026-12-26: a Pi 4B with the Raspberry Pi OS trixie desktop image, kernel `6.18.65+rpt-rpi-v8`. On another
+image a step may have nothing to do. Write that down and go on.
 
 - [ ] Record the host: `uname -a`, `cat /proc/device-tree/model` and `vcgencmd version`. Result: ____________
+- [ ] The OS is up to date: `sudo apt update && sudo apt full-upgrade`, then reboot. This can install a new kernel. Do
+      it before M1B, and if a kernel change comes after any of M1 B2 to B4, repeat them. Kernel: ____________
 - [ ] The bootloader is current: `sudo rpi-eeprom-update`. If it says an update is available, run
-      `sudo rpi-eeprom-update -a`, reboot and check again. Result: ____________
+      `sudo rpi-eeprom-update -a` and reboot. **Do not cut power during that reboot**: it writes the bootloader. Check
+      again. Result: ____________
 - [ ] Nobody is logged in automatically: `sudo raspi-config nonint do_boot_behaviour B1`, then reboot. The desktop image
       ships with both the console and the desktop logging in by themselves. B1 stops the desktop from starting, but
       `/etc/lightdm/lightdm.conf` keeps its `autologin-user` line, so turning the desktop back on brings that back.
-      Section 4 checks the console again.
-- [ ] Turn off the services the gateway does not use. The desktop image runs rpcbind on port 111 on every interface:
+      **Pass:** `systemctl get-default` prints `multi-user.target`, `systemctl is-active lightdm` does not print
+      `active`, and `systemctl cat getty@tty1 | grep -i autologin` prints nothing. Section 4 checks again.
+- [ ] Turn off the services the gateway does not use. The desktop image runs rpcbind on port 111 on every interface, and
+      CUPS for printing. One command each, so a unit missing on another image does not stop the other. "Unit file does
+      not exist" means it is not installed, which is fine:
 
 ```
-sudo systemctl disable --now rpcbind.service rpcbind.socket cups.service cups.socket cups.path
-sudo ss -tlnp
+sudo systemctl disable --now rpcbind.service rpcbind.socket
+sudo systemctl disable --now cups-browsed.service cups.service cups.socket cups.path
 ```
 
-  **Pass:** only `sshd` is listening on an outside address (port 22). Once Docker is installed, `containerd` also
-  listens, on `127.0.0.1` only. Result: ____________
+  Reboot, then `sudo ss -tulnp`. **Pass:** on TCP only `sshd` (port 22), and once Docker is installed `containerd` on
+  `127.0.0.1` only. On UDP only `avahi-daemon` (port 5353 and one or two high ports), which answers `<hostname>.local`.
+  Find out what anything else is before going on. Result: ____________
 - [ ] Bluetooth is not blocked. Home Assistant cannot use a blocked adapter, and the desktop image may ship it blocked.
       `sudo rfkill unblock bluetooth`, reboot, then `rfkill list bluetooth`. **Pass:** `Soft blocked: no` after the reboot,
       which shows the setting is kept. Result: ____________
-- [ ] The hardware watchdog is on: `dmesg | grep -i 'hardware watchdog'` names the BCM2835 watchdog, and the next line
-      gives the timeout. Raspberry Pi OS turns it on in `/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf`. It
-      resets a Pi that hangs, which is safe because nothing is replayed after a reboot. Result: ____________
+- [ ] The Pi's own hardware watchdog is on. This is systemd's reset timer, not the Hughes Watchdog. Raspberry Pi OS turns
+      it on in `/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf`. **Pass:** `dmesg | grep -i watchdog` shows
+      `Using hardware watchdog 'Broadcom BCM2835 Watchdog timer'` and `Watchdog running with a hardware timeout of 1min`.
+      It resets a Pi that hangs. By design nothing is replayed after that reset; M1 B4 proves the reboot case on the
+      hardware. Result: ____________
 - [ ] Docker from Debian's own archive, which the Pi already trusts and which gets fixes through `debian-security`:
 
 ```
@@ -140,7 +150,8 @@ asyncio.run(main())'
       is not in use. Result: ____________
       (On Debian 12, `busctl` cannot connect through the filter even when it works. Use the check above.)
 - [ ] Nobody is logged in on the Pi's own screen automatically: `systemctl cat getty@tty1 | grep -i autologin` prints
-      nothing. A paired Bluetooth keyboard could otherwise type there. If it prints anything, run
+      nothing, and `systemctl is-active lightdm` does not print `active`. A paired Bluetooth keyboard could otherwise type
+      there. If it prints anything, run
       `sudo raspi-config nonint do_boot_behaviour B1` (console, login required) and check again. Result: ____________
 - [ ] `sudo ss -xlp | grep '@'` prints nothing. The container can reach anything listed, so find out what each entry
       is before going on. Result: ____________
