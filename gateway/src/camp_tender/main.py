@@ -16,7 +16,7 @@ import logging
 import signal
 import socket
 import sys
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Generator, Iterable
 
 import uvicorn
 
@@ -56,6 +56,18 @@ class _Server(uvicorn.Server):
         yield
 
 
+def fitted(names: Iterable[str], not_fitted: Iterable[str]) -> frozenset[str]:
+    """``names`` without what the coach does not have. An entry that matches nothing is refused:
+    a typing mistake there would leave the real field warning, and nobody would know why."""
+    left = set(names)
+    for entry in not_fitted:
+        gone = {name for name in names if name == entry or name.startswith(f"{entry}.")}
+        if not gone:
+            raise ConfigError(f"NOT_FITTED names {entry!r}, which is not a field")
+        left -= gone
+    return frozenset(left)
+
+
 class Gateway:
     """The wired-up parts of one process."""
 
@@ -72,10 +84,15 @@ class Gateway:
         if settings.can_enabled:
             self.can = self._make_can()
 
+        names = [f.logical_device_id for f in HA_FIELDS] + [f.logical_device_id for f in GX_FIELDS]
+        here = fitted(names, settings.not_fitted)
+        gx_fields = [f for f in GX_FIELDS if f.logical_device_id in here]
+        ha_fields = [f for f in HA_FIELDS if f.logical_device_id in here]
+
         self.gx: VictronGxDriver | None = None
         entities: list[TelemetryEntity] = []
         if settings.gx_enabled and settings.gx_host and settings.gx_portal_id:
-            for field in GX_FIELDS:
+            for field in gx_fields:
                 self.store.register(
                     field.logical_device_id,
                     primary=field.primary,
@@ -95,12 +112,13 @@ class Gateway:
                 client_factory=gx_client_factory(settings.gx_host, settings.gx_port),
                 sink=self._on_sample,
                 on_link=self._on_link,
+                fields=gx_fields,
             )
 
         password = settings.mqtt_password
         self.ha: HomeAssistantDriver | None = None
         if settings.ha_readings_enabled:
-            for reading in HA_FIELDS:
+            for reading in ha_fields:
                 primary = reading.primary or reading.source
                 self.store.register(
                     reading.logical_device_id,
@@ -117,6 +135,7 @@ class Gateway:
                 ),
                 sink=self._on_sample,
                 on_link=self._on_link,
+                fields=ha_fields,
             )
 
         self.publisher: MqttPublisher | None = None
@@ -132,7 +151,7 @@ class Gateway:
                 ),
                 prefix=settings.mqtt_topic_prefix,
                 entities=entities,
-                skip=[f.logical_device_id for f in HA_FIELDS] if self.ha else (),
+                skip=[f.logical_device_id for f in ha_fields] if self.ha else (),
             )
 
         self.app = create_app(

@@ -67,15 +67,7 @@ export function sourceState(feed, id) {
     The coach bus may wait forever: its frames are not decoded until M3. */
 export function sourceIsDead(feed, id) {
   const state = sourceState(feed, id);
-  if (state === 'waiting') return !(id === 'ids_can' || notInstalled(feed, id));
-  return state === 'offline' || state === 'silent';
-}
-
-/** Home Assistant leaves out what it has no entity for. So if it passes on OneControl's readings
-    and nothing at all from the Watchdog, there is no Watchdog in it (it is added at M4). */
-function notInstalled(feed, id) {
-  const passed = ['working', 'stale'].includes(sourceState(feed, 'ble'));
-  return id === 'watchdog' && passed && ![...feed.seen.values()].includes(id);
+  return state === 'offline' || state === 'silent' || (state === 'waiting' && id !== 'ids_can');
 }
 
 /** Why a field shows no value.
@@ -85,8 +77,10 @@ function notInstalled(feed, id) {
     'checking'  source health is older than this change. The next heartbeat settles it
     'failed'    its source works and the field does not
 
-    ``reported`` is false if no source has mentioned the field since the gateway started.
-    ``feed.seen`` remembers what this browser saw; isExpected() covers what must never be missed. */
+    What a coach does not have, the gateway does not list at all (NOT_FITTED). ``reported`` is
+    true once a source has sent the field, even only as missing: then it exists, and is missed.
+    ``feed.seen`` remembers what this browser saw. isExpected() covers what is missed even if
+    nothing ever mentioned it, such as a tank with a mistyped name. */
 export function whyMissing(feed, id) {
   const record = feed.records.get(id);
   if (!record) return 'later';
@@ -97,11 +91,9 @@ export function whyMissing(feed, id) {
     ? [giver] : listed.length ? listed : [record.source];
   const states = owners.map((owner) => sourceState(feed, owner));
   const works = states.some((state) => state === 'working' || state === 'stale');
-  const missed = isExpected(id) || feed.seen.has(id);
+  const missed = isExpected(id) || feed.seen.has(id) || record.reported === true;
   if (!works && owners.some((owner) => sourceIsDead(feed, owner))) return 'source';
   if (!missed) return 'later';
-  // No source has even mentioned it, and this browser never saw it: it may not exist here.
-  if (record.reported === false && !feed.seen.has(id)) return 'later';
-  if (!works && !feed.seen.has(id)) return 'later'; // nothing that could provide it has ever sent
+  if (!works && !feed.seen.has(id) && record.reported !== true) return 'later'; // nothing that could provide it has ever sent
   return feed.sourcesAt < record.qualitySince ? 'checking' : 'failed';
 }

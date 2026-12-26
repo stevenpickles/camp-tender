@@ -78,6 +78,12 @@ function fieldIssue(feed, id, now) {
   if (r.state === 'unavailable') {
     if (whyMissing(feed, id) !== 'failed') return null;
     const tank = id.startsWith('tank.');
+    if (feed.records.get(id).reported === false && !feed.seen.has(id)) {
+      return {
+        key: `field:${id}:missing`, severity: 'warn', title: `${field.label}: never reported`,
+        detail: 'Nothing has sent it since the gateway started. Check its name in Home Assistant or on the GX. If the camper does not have it, set NOT_FITTED.',
+      };
+    }
     return {
       key: `field:${id}:missing`, severity: 'warn',
       title: `${field.label}: ${tank ? 'sensor not reporting' : 'no reading'}`,

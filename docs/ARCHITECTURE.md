@@ -304,9 +304,13 @@ anything is wrong, then exceptions, six main figures, and a list of every readin
   message, never in a URL. It is forgotten with the tab, unless the user has it remembered.
 - **Exceptions.** One dead source is one exception, not one for each of its readings. Warning levels
   are in `web/limits.mjs`. They are design choices, not facts about this coach.
-- **"Not available yet".** The API does not say whether a missing value ever existed. So a missing
-  tank, shore, solar or GX reading is always an exception while the gateway has a record for it. Any
-  other one is an exception only if this browser has seen it work. Signing out forgets what it saw.
+- **What the coach does not have** is listed by the owner in `CAMP_TENDER_NOT_FITTED`. The gateway then
+  has no record for it. Nothing is guessed to be absent: a mistyped name in that list stops startup.
+- **"Not available yet".** A missing tank, shore, solar or GX reading is always an exception while the
+  gateway has a record for it. If nothing has sent it since the gateway started, the screen says so
+  and asks to check its name. Any other reading is an exception once its source has sent it, even as
+  missing, or if this browser has seen it work. Until then it is not available yet: on the coach,
+  lights, pumps and climate have no read-only source (ADR-6). Signing out forgets what was seen.
 - **Light requests.** A button appears only for a `light.` ID that the gateway offers. One tap makes
   one attempt. The screen says "Confirmed" only when telemetry reports the change, and "Not
   confirmed" after 10 s without it. Nothing is retried, and nothing survives a lost link or a reload.
@@ -328,8 +332,8 @@ converters.
   2026-12-26), so that the gateway can serve every value to the UI. Home Assistant publishes one
   message every 2 s to `camp-tender-ha/readings`; the gateway subscribes to that topic alone.
   - What Home Assistant has no entity for is left out of the message, and what it has but cannot read is
-    sent as null. So the gateway can say whether a field was ever `reported`, and the UI can tell "not
-    installed" from "broken".
+    sent as null. So the gateway knows whether a field was ever `reported`, and the UI can say whether to
+    look for a wrong name or a dead sensor.
   - Readings only. No command travels over MQTT in either direction, and the gatekeeper never looks
     at these values.
   - The alternative was for the gateway to read Home Assistant's API. That needs an access token,
