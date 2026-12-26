@@ -64,7 +64,8 @@ without `--privileged`. The gateway is Python asyncio.
 - The Pi has no RTC. Safety timing uses the monotonic clock only.
 - Phase 1 CAN: a Waveshare 2-CH CAN HAT (SKU 17912, two MCP2515 on SPI0, isolated). As far as the
   wiki shows, it has no power input of its own and runs from the Pi's 5 V header. On the bench a 12 V
-  to 5 V converter feeds the Pi's USB-C. TODO(M1B): record the converter, its rating and its fuse when M1A is rewritten for it.
+  to 5 V converter feeds the Pi's USB-C. TODO(M1B): record the converter, its rating and its fuse
+  when M1A is rewritten for it.
   - **One supply only: the converter into USB-C. Nothing else feeds the Pi's 5 V pins.**
   - Treat both CAN channels as sharing one isolated ground (assumed for this board, see the M1 bench
     rules), so never connect electrically independent vehicle domains to the two ports.

@@ -19,8 +19,10 @@ Notable changes to camp-tender. The format follows
 
 - The bench CAN board is Waveshare's 2-CH CAN HAT (SKU 17912), not the HAT+:
   SPI0, interrupts 23 and 25, with the can1 overlay line first so can0 is
-  `spi0.0`. The udev rule and the can0 service name `spi0.0`. The Pi is fed
-  by a converter into USB-C, and M1A waits to be rewritten for it.
+  `spi0.0`. The udev rule and the can0 service name `spi0.0`, and a static
+  test keeps them equal. The Pi is fed by a converter into USB-C. M1A must not
+  be carried out on this board and waits to be rewritten for the converter;
+  M1B bench work goes ahead meanwhile, and M3 waits for M1A.
 - The release workflow checks the tag against `pyproject.toml` and `uv.lock`
   separately. Before, it read only the lock, while its message named
   `pyproject.toml`.
