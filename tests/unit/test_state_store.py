@@ -204,6 +204,45 @@ def test_two_valid_owners_that_disagree_conflict(bench: Bench) -> None:
     assert bench.read(VOLTS) == (Quality.VALID, 13.0)
 
 
+def test_a_conflict_names_both_readings_and_nothing_else_does(bench: Bench) -> None:
+    bench.feed(VOLTS, 13.0, Source.SHUNT)
+    assert bench.record(VOLTS).candidates == ()
+    bench.feed(VOLTS, 11.0, Source.BMS)
+    named = [(c.source, c.value) for c in bench.record(VOLTS).candidates]
+    assert named == [(Source.SHUNT, 13.0), (Source.BMS, 11.0)]
+    bench.clock.advance(4.0)
+    bench.feed(VOLTS, 13.0, Source.SHUNT)
+    assert bench.record(VOLTS).candidates == ()
+
+
+def test_age_is_the_age_of_the_value_shown(bench: Bench) -> None:
+    assert bench.store.age_s(bench.record(L1)) is None
+    bench.feed(L1, 100.0, age=1.5)
+    bench.clock.advance(2.0)
+    assert bench.store.age_s(bench.record(L1)) == 3.5
+    bench.feed(L1, None)
+    assert bench.store.age_s(bench.record(L1)) is None
+
+
+def test_source_health_tells_a_dead_source_from_a_dead_sensor(bench: Bench) -> None:
+    def watchdog() -> tuple[bool, Quality | None]:
+        status = bench.store.sources()[Source.WATCHDOG]
+        return status.connected, status.quality
+
+    assert bench.store.sources() == {}, "a source that never connected is not a fault"
+    bench.store.set_link(Source.WATCHDOG, True)
+    assert watchdog() == (True, None)
+    bench.feed(L1, 100.0)
+    bench.feed(L2, None)
+    assert watchdog() == (True, Quality.VALID), "one dead sensor"
+    bench.clock.advance(4.0)
+    assert watchdog() == (True, Quality.STALE)
+    bench.clock.advance(10.0)
+    assert watchdog() == (True, Quality.UNAVAILABLE)
+    bench.store.set_link(Source.WATCHDOG, False)
+    assert watchdog() == (False, None)
+
+
 def test_conflict_is_not_usable_as_power(bench: Bench) -> None:
     bench.feed(L1, 100.0)
     bench.feed(VOLTS, 100.0, Source.SHUNT)
