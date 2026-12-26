@@ -1,0 +1,87 @@
+# The mock coach
+
+Runs the whole system, gateway and Home Assistant included, with nothing connected. Use it to work on dashboards and
+the UI, and to see what each fault looks like.
+
+**It proves nothing about the coach.** Every value, address and ID in it is made up. It closes no item in the M0, M1, M2
+or M3 checklists.
+
+## What is mocked, and where
+
+| Equipment | Connects through | Where the mock starts | What it therefore does not test |
+| --- | --- | --- | --- |
+| OneControl on the CAN bus | IDS-CAN | Announcements on a virtual bus. Tanks, slide, awning, leveling and generator use documented types; the lights use one the gateway must call unknown | Status frames, which the gateway does not decode yet, and everything electrical |
+| Victron GX: battery, solar, inverter | MQTT | A pretend GX that answers the keepalive | The real broker's timing, and whether this coach has a GX |
+| OneControl over Bluetooth | Home Assistant integration | The entities, under the `todo_m2_` IDs that the real configuration uses | Bluetooth and the integration itself |
+| Hughes Power Watchdog | Home Assistant integration | The same | The same |
+
+Which of these the coach really has is not known until M2. Tire pressure sensors and anything else found then can be
+added to `mock_coach/ha.py`.
+
+## Why it cannot touch the real bus
+
+- It is a separate Compose project, with its own broker, network and data in `data/mock/`.
+- The virtual bus is made inside a private network namespace. The host's `can0` does not exist there. (Checked on the
+  bench Pi, 2026-12-26.)
+- Before sending, the mock asks the kernel what the interface is, and refuses anything but `vcan`.
+- The gateway runs listen-only, as always, and knows nothing about the mock.
+- It publishes on `127.0.0.1` only. It can run beside the real stack.
+
+## Start it
+
+On the Pi, from the repository folder:
+
+```
+mkdir -p data/mock/homeassistant
+openssl rand -hex 32 > data/mock/api_token && chmod 644 data/mock/api_token
+sudo modprobe vcan
+docker compose -f mock_coach/docker-compose.yml up -d --build
+python3 mock_coach/setup_ha.py
+```
+
+`setup_ha.py` waits for Home Assistant, then creates the user `mock` and connects it to the mock broker. It is needed
+once, and running it again does no harm. **It is for the mock only.** The real Home Assistant is set up by hand, following the
+[M0 checklist](M0_safety_checklist.md).
+
+To see it from another computer, open a tunnel there and leave it running:
+
+```
+ssh -L 18123:127.0.0.1:18123 -L 18099:127.0.0.1:18099 <user>@<pi>
+```
+
+Then open <http://localhost:18123> and choose **Camp Tender** in the sidebar. The password is in
+`data/mock/ha_password` on the Pi. The gateway's API is on port 18099, with the token in `data/mock/api_token`.
+
+A day passes in 24 minutes. For real time, start it with `MOCK_SPEED=1`. Restarting the `coach` service resets the
+battery and tanks, and the energy meter jumps: forward, or back if you chose a slower speed.
+
+## Break something
+
+```
+docker compose -f mock_coach/docker-compose.yml exec coach python -m mock_coach scenario shore-lost
+```
+
+Without a name it prints the current one. `normal` puts everything right.
+
+| Scenario | What happens | What you should see |
+| --- | --- | --- |
+| `shore-lost` | Shore power fails | The Watchdog, which it powers, is unavailable. The battery discharges |
+| `watchdog-gone` | Its Bluetooth link drops | Shore values unavailable, and the stale warning |
+| `watchdog-frozen` | It stays "online" but stops reporting | The old value stays, **and the stale warning appears** within about 15 s |
+| `onecontrol-gone` | Both ways to OneControl fail at once: the Bluetooth link and the CAN nodes. On the coach they can fail separately | Coach values unavailable, and the stale warning |
+| `tank-sensor-failed` | The fresh tank reports nothing | Unknown, never 0 |
+| `gx-battery-invalid` | The GX reports the battery as invalid | Battery values unavailable, never 0. Solar carries on |
+| `gx-silent` | The GX stops answering | After 60 to 90 s, every GX value is unavailable |
+| `can-silent` | No node announces itself | The gateway drops its 10 nodes (`inventory_epoch` changes) |
+| `can-address-swap` | A motor announces itself at a light's address | `inventory_epoch` changes, so a command formed before is refused |
+
+The last two are visible only in the gateway's API: it does not publish CAN data until M3 confirms the frames.
+
+## Stop it
+
+```
+docker compose -f mock_coach/docker-compose.yml down
+```
+
+Until then it also comes back by itself after a reboot, beside the real stack. Delete `data/mock` as well to start from
+nothing next time, with `sudo`: Home Assistant's files in it belong to root.

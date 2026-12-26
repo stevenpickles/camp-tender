@@ -25,8 +25,11 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
 
+  # Together, because a test requires the mock stack to run the same images.
   - package-ecosystem: docker-compose
-    directory: /
+    directories: [/, /mock_coach]
     target-branch: dev
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
+    groups:
+      images: { patterns: ["*"] }

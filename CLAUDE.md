@@ -47,7 +47,7 @@ CI runs the same commands on Linux and Windows. Without `make`:
 uv sync --locked
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy gateway/src
+uv run mypy gateway/src mock_coach
 uv run pytest
 ```
 

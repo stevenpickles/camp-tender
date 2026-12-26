@@ -26,6 +26,7 @@ encoder is deliberately unimplemented, so this version cannot operate equipment.
 - [M0 safety checklist](docs/M0_safety_checklist.md), then
   [M1 bench qualification](docs/M1_bench_qualification.md) and the
   [M2 coach recon sheet](docs/M2_coach_recon_sheet.md)
+- [Mock coach](docs/MOCK_COACH.md): run everything with nothing connected
 - [Test traceability](docs/test_traceability.md)
 - [Contributing rules](CLAUDE.md) and [releasing](docs/RELEASING.md)
 

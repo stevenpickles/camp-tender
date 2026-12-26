@@ -1,0 +1,88 @@
+"""Pretend OneControl nodes on a virtual CAN bus.
+
+They only announce themselves (DEVICE_ID), because that is all the gateway decodes. The
+frame layout is from the same upstream notes as the gateway's codec, taken on a Grand
+Design coach. # VERIFY_FROM_M3_CAPTURE
+
+TODO(M3): replace these with frames replayed from a capture of this coach. The addresses,
+product IDs and function names are made up. The types a G3250 uses for its lights are not
+known, so the lights here have a type the gateway must report as unknown.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from camp_tender.drivers.ids_can import LinkInfo, read_link
+
+from mock_coach.model import Scenario
+
+MADE_UP_PRODUCT = 0xFF00
+UNKNOWN_TYPE = 0xF0
+
+
+@dataclass(frozen=True, slots=True)
+class Node:
+    address: int
+    device_type: int
+    function: int
+
+
+NODES = {
+    "fresh_tank": Node(0x51, 10, 0xFF01),
+    "grey_tank_1": Node(0x52, 10, 0xFF02),
+    "grey_tank_2": Node(0x53, 10, 0xFF03),
+    "black_tank": Node(0x54, 10, 0xFF04),
+    "generator": Node(0x55, 24, 0xFF05),
+    "slide": Node(0x56, 33, 0xFF06),
+    "awning": Node(0x57, 33, 0xFF07),
+    "leveler": Node(0x58, 40, 0xFF08),
+    "interior_lights": Node(0x59, UNKNOWN_TYPE, 0xFF09),
+    "awning_light": Node(0x5A, UNKNOWN_TYPE, 0xFF0A),
+}
+
+
+class NotAMockBusError(RuntimeError):
+    """The interface is not a virtual one, so the mock must not send on it."""
+
+
+def announcement(node: Node) -> tuple[int, bytes]:
+    """The 11-bit ID and payload of one DEVICE_ID broadcast."""
+    payload = (
+        MADE_UP_PRODUCT.to_bytes(2, "big")
+        + bytes([0, node.device_type])
+        + node.function.to_bytes(2, "big")
+        + bytes([0x01, 0])
+    )
+    return 0x200 | node.address, payload
+
+
+def announcements(scenario: Scenario) -> list[tuple[int, bytes]]:
+    if scenario in (Scenario.CAN_SILENT, Scenario.ONECONTROL_GONE):
+        return []
+    frames = [announcement(node) for node in NODES.values()]
+    if scenario is Scenario.CAN_ADDRESS_SWAP:
+        # The hazard the gatekeeper exists for: a motor turns up at a light's address.
+        light, motor = NODES["interior_lights"], NODES["slide"]
+        frames.append(announcement(Node(light.address, motor.device_type, motor.function)))
+    return frames
+
+
+def open_mock_bus(
+    interface: str,
+    *,
+    read: Callable[[str], LinkInfo | None] = read_link,
+    opener: Callable[[str], Any] | None = None,
+) -> Any:
+    """Open ``interface`` for sending, but only if the kernel says it is a virtual bus."""
+    info = read(interface)
+    if info is None or info.kind != "vcan":
+        kind = "unknown" if info is None else info.kind
+        raise NotAMockBusError(f"{interface} is {kind}, not vcan: the mock never sends on it")
+    if opener is None:
+        import can
+
+        return can.Bus(interface="socketcan", channel=interface)
+    return opener(interface)

@@ -7,6 +7,7 @@ prove that it would notice.
 from __future__ import annotations
 
 import ast
+import posixpath
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -322,3 +323,111 @@ def can0_device_problems(unit: str, udev: str) -> list[str]:
     if names and names[0] in others:
         found.append(f"the udev rule puts can0 and can1 on {names[0]}")
     return found
+
+
+MOCK_SERVICE_KEYS = {
+    "build", "cap_add", "cap_drop", "command", "depends_on", "entrypoint", "environment",
+    "healthcheck", "image", "init", "logging", "network_mode", "ports", "pull_policy",
+    "read_only", "restart", "secrets", "security_opt", "stop_grace_period", "tmpfs", "user",
+    "volumes", "working_dir",
+}  # fmt: skip
+MOCK_CAPABILITIES = {
+    "can-bus": {"NET_ADMIN"},
+    "homeassistant": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"},
+}
+MOCK_PORTS = {"can-bus": ["127.0.0.1:18099:8099"], "homeassistant": ["127.0.0.1:18123:8123"]}
+MOCK_ENVIRONMENT = {
+    "MOCK_BROKER": "broker",
+    "MOCK_CAN": "vcan0",
+    "CAMP_TENDER_CAN_INTERFACE": "vcan0",
+    "CAMP_TENDER_CAN_LISTEN_ONLY": "true",
+    "CAMP_TENDER_MQTT_HOST": "broker",
+    "CAMP_TENDER_GX_HOST": "broker",
+}
+MOCK_VARIABLES = {"${MOCK_SPEED:-60}", "${TZ:-Etc/UTC}"}
+
+
+def mock_compose_problems(text: str) -> list[str]:
+    """The mock stack must not be able to reach the real one, whatever its code does.
+
+    Its pretend nodes send on a CAN bus. Sharing no namespace with the host is what makes
+    that bus certain not to be can0. This lists what may be there and refuses the rest, so
+    a Compose feature nobody thought of fails too.
+    """
+    document: dict[str, Any] = yaml.safe_load(text)
+    found = [
+        f"top level: {key}"
+        for key in document
+        if key not in {"name", "services", "secrets"} and not str(key).startswith("x-")
+    ]
+    if document.get("name") != "camp-tender-mock":
+        found.append("the project does not have its own name")
+    # Compose fills these in after this check has read the file, so a path could change.
+    found += [
+        f"variable in {value!r}"
+        for value in _strings(document)
+        if "$" in value and value not in MOCK_VARIABLES
+    ]
+    for name, secret in document.get("secrets", {}).items():
+        if set(secret) != {"file"} or not _in_the_mocks_folders(secret["file"]):
+            found.append(f"secret {name}: {secret}")
+    for name, service in document["services"].items():
+        found += [f"{name}: {key}" for key in service if key not in MOCK_SERVICE_KEYS]
+        own_build = {"context": "..", "dockerfile": "gateway/Dockerfile"}
+        if service.get("build", own_build) != own_build:
+            found.append(f"{name}: build {service['build']}")
+        # Home Assistant cannot run read-only.
+        if name != "homeassistant" and service.get("read_only") is not True:
+            found.append(f"{name}: not read_only")
+        if service.get("cap_drop") != ["ALL"]:
+            found.append(f"{name}: cap_drop is not ALL")
+        if service.get("security_opt") != ["no-new-privileges:true"]:
+            found.append(f"{name}: security_opt {service.get('security_opt')}")
+        extra = set(service.get("cap_add", [])) - MOCK_CAPABILITIES.get(name, set())
+        if extra:
+            found.append(f"{name}: cap_add {sorted(extra)}")
+        if service.get("network_mode", "service:can-bus") != "service:can-bus":
+            found.append(f"{name}: network_mode {service['network_mode']}")
+        if service.get("ports", []) != MOCK_PORTS.get(name, []):
+            found.append(f"{name}: ports {service.get('ports')}")
+        for volume in service.get("volumes", []):
+            if not isinstance(volume, str) or not _in_the_mocks_folders(volume.partition(":")[0]):
+                found.append(f"{name}: volume {volume}")
+            elif not volume.endswith(":ro") and not _in_the_mocks_folders(
+                volume.partition(":")[0], ("data/mock",)
+            ):
+                found.append(f"{name}: can write to {volume}")
+        environment = service.get("environment", {})
+        if not isinstance(environment, dict):
+            found.append(f"{name}: environment is not a mapping")
+            continue
+        for key, wanted in MOCK_ENVIRONMENT.items():
+            if environment.get(key, wanted) != wanted:
+                found.append(f"{name}: environment {key}={environment[key]}")
+        image = str(service.get("image", ""))
+        if image != "camp-tender:mock" and "@sha256:" not in image:
+            found.append(f"{name}: image {image!r} has no digest")
+    return found
+
+
+def _strings(value: object) -> Iterator[str]:
+    """Every string in a parsed document, keys included."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def _in_the_mocks_folders(
+    source: str, folders: tuple[str, ...] = ("mock_coach", "configs/homeassistant", "data/mock")
+) -> bool:
+    """Whether a path in mock_coach/docker-compose.yml really ends up in one of ``folders``."""
+    if not source.startswith(("./", "../")):
+        return False
+    path = posixpath.normpath(posixpath.join("mock_coach", source))
+    return any(path == folder or path.startswith(folder + "/") for folder in folders)
