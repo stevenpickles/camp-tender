@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from tests.helpers.fakes import FakeClock
 
 REPO = Path(__file__).resolve().parents[1]
 REQUIRE_VCAN = "CAMP_TENDER_REQUIRE_VCAN"
+REQUIRE_NODE = "CAMP_TENDER_REQUIRE_NODE"
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -43,3 +45,15 @@ def vcan0() -> str:
             pytest.fail(f"{REQUIRE_VCAN}=1 but {reason}")
         pytest.skip(reason)
     return "vcan0"
+
+
+@pytest.fixture
+def node() -> str:
+    """The Node program, or a skip. CI sets the variable so it cannot pass by skipping."""
+    found = shutil.which("node")
+    if found is None:
+        reason = "Node.js is not installed"
+        if os.environ.get(REQUIRE_NODE) == "1":
+            pytest.fail(f"{REQUIRE_NODE}=1 but {reason}")
+        pytest.skip(reason)
+    return found
