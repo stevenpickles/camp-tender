@@ -170,7 +170,8 @@ Under the A4 load, current limit 3 A. Change slowly and hold each step 5 min. **
 ### A7. From the design, before M3
 
 A bench supply cannot show these. The owner answers them from the converter's schematic. M1B does not wait for them, but
-M3 does.
+M3 does. **"Nothing" or "not known" is not a pass:** it is a problem to solve before M3, so write it in M2's result list
+too.
 
 - [ ] TODO(M3): does the 5 A limit act on the output or the input? What happens when it is reached or the output is
       shorted: does it hold 5 A, fold back, or stop and retry, and can it do that for hours without overheating? If it
@@ -178,6 +179,8 @@ M3 does.
 - [ ] TODO(M3): if the converter's switch fails short, what stops the coach's 12 V reaching the Pi? Answer: ____________
 - [ ] TODO(M3): what absorbs spikes above 42 V, for example when a charger is running and the battery is disconnected?
       Answer: ____________
+- [ ] TODO(M3): the M3 checklist, when it is written, must have a step that checks the 5 A fuse is fitted at the coach's
+      12 V source. M2 only finds a place for it.
 
 **M1A result, A1 to A6:** ☐ pass ☐ fail  Notes: ________________________________
 

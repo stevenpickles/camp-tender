@@ -227,7 +227,7 @@ Remove location data, and cover PINs and serials, before sharing any photo.
 ## Result
 
 - [ ] Everything is filled in or marked "not found".
-- [ ] The converter questions in [M1](M1_bench_qualification.md), A7, are answered.
+- [ ] The converter questions in [M1](M1_bench_qualification.md), A7, are answered, and none with "nothing" or "not known".
 - [ ] Problems to solve before M3: ________________________________
 
 Name: ____________  Date: ____________
