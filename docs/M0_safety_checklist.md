@@ -434,7 +434,8 @@ before relying on either. All write entities stay disabled, and the phones' OneC
       in the pinned image, before M0.
 - [ ] **A stalled link.** Take the Watchdog out of radio range, or wrap it, without switching it off. Watch the gateway's
       `shore.l1.voltage`: stale after ______ s, unavailable after ______ s. **Pass:** once stale, it does not turn valid
-      again until the link is really back, apart from at most 6 s after a reconnect. Seen as valid again: ______
+      again until the link is really back, apart from at most 6 s after a reconnect. That can repeat at each failed
+      reconnect. Times seen as valid again: ______
 - [ ] With steady loads, the readings never go stale by themselves. (Their age is the time since any of them changed.)
 - [ ] OCTP worked normally all through.
 - [ ] Entity audit still clean at the end, without `--only`.
