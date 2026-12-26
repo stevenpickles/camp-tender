@@ -117,12 +117,12 @@ def discovery() -> list[Message]:
 
 
 def readings(coach: Coach) -> dict[str, dict[str, Value]]:
-    amps = [watts / volts for watts, volts in zip(coach.watts, coach.volts, strict=True)]
+    amps = [watts / volts for watts, volts in zip(coach.shore_watts, coach.volts, strict=True)]
     watchdog: dict[str, Value] = {"energy": round(coach.energy_kwh, 3)}
     for line in (1, 2):
         watchdog[f"voltage_line_{line}"] = round(coach.volts[line - 1], 2)
         watchdog[f"current_line_{line}"] = round(amps[line - 1], 3)
-        watchdog[f"power_line_{line}"] = round(coach.watts[line - 1], 1)
+        watchdog[f"power_line_{line}"] = round(coach.shore_watts[line - 1], 1)
     failed = coach.scenario is Scenario.TANK_SENSOR_FAILED
     onecontrol: dict[str, Value] = {
         "system_voltage": round(coach.battery_v, 2),

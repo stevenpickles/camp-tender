@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import math
 import random
+import time
 from enum import StrEnum
 
 BATTERY_WH = 7000.0
 LOAD_W = (350.0, 220.0)
 AIR_CONDITIONER_W = 1350.0
+CHARGER_EFFICIENCY = 0.92
+METER_ZERO = 1_798_243_200  # 2026-12-26, in Unix time
 
 
 class Scenario(StrEnum):
@@ -41,10 +44,15 @@ class Coach:
         self.scenario = Scenario.NORMAL
         self.seconds = 9 * 3600.0  # starts at 09:00
         self.soc = 72.0
-        self.energy_kwh = 1234.0
+        # Follows the date, so restarting the mock never makes the meter run backwards.
+        # The factor is more than the coach can use in simulated time.
+        self.energy_kwh = (time.time() - METER_ZERO) / 3600 * speed * 8.0
         self.tanks = {"fresh": 80.0, "grey_1": 15.0, "grey_2": 10.0, "black": 20.0}
         self.volts = (0.0, 0.0)
         self.watts = (0.0, 0.0)
+        """What the inverter delivers on each leg."""
+        self.shore_watts = (0.0, 0.0)
+        """What the shore cord carries: the same loads, and the charger on leg 1."""
         self.solar_w = 0.0
         self.battery_w = 0.0
         self.step(0.0)
@@ -86,10 +94,13 @@ class Coach:
         self.solar_w = max(0.0, 780 * daylight + self._noise(10)) if daylight > 0 else 0.0
         if self.shore:
             # The charger tapers as the battery fills, and the shore carries the loads.
-            self.battery_w = self.solar_w + max(0.0, min(600.0, 40 * (100 - self.soc)))
-            self.energy_kwh += sum(self.watts) * hours / 1000
+            charger = max(0.0, min(600.0, 40 * (100 - self.soc)))
+            self.battery_w = self.solar_w + charger
+            self.shore_watts = (load[0] + charger / CHARGER_EFFICIENCY, load[1])
+            self.energy_kwh += sum(self.shore_watts) * hours / 1000
         else:
             self.battery_w = self.solar_w - sum(self.watts) / 0.9
+            self.shore_watts = (0.0, 0.0)
         if self.soc >= 100 and self.battery_w > 0:
             self.battery_w = 0.0
         self.soc = min(100.0, max(5.0, self.soc + 100 * self.battery_w * hours / BATTERY_WH))

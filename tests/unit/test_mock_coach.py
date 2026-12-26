@@ -40,24 +40,48 @@ def test_the_mock_stack_cannot_reach_the_real_one() -> None:
     assert rules.mock_compose_problems(MOCK_COMPOSE) == []
 
 
+BROKER = "  broker:\n"
+
+
 @pytest.mark.parametrize(
-    ("old", "new"),
+    ("old", "new", "problem"),
     [
-        ("    network_mode: service:can-bus\n", "    network_mode: host\n"),
-        ("    network_mode: service:can-bus\n", "    network_mode: container:camp-tender\n"),
-        ("127.0.0.1:18099:8099", "18099:8099"),
-        ("127.0.0.1:18123:8123", "0.0.0.0:18123:8123"),
-        ("cap_add: [CHOWN, ", "cap_add: [NET_ADMIN, CHOWN, "),
-        ("    cap_add: [NET_ADMIN]\n", ""),
-        ("  broker:\n", "  broker:\n    privileged: true\n"),
-        ("  broker:\n", "  broker:\n    networks: [camp-tender_default]\n"),
-        ("./mosquitto.conf:", "/run/camp-tender:"),
-        ("2.1.4-alpine@sha256:", "2.1.4-alpine#"),
+        ("network_mode: service:can-bus", "network_mode: host", "network_mode host"),
+        ("network_mode: service:can-bus", "network_mode: container:camp-tender", "network_mode"),
+        (
+            "\nservices:\n",
+            "\nnetworks: {default: {external: true, name: host}}\nservices:\n",
+            "networks",
+        ),
+        ("\nservices:\n", "\ninclude: [../docker-compose.yml]\nservices:\n", "include"),
+        ("name: camp-tender-mock", "name: camp-tender", "own name"),
+        ("127.0.0.1:18099:8099", "18099:8099", "ports"),
+        ("127.0.0.1:18123:8123", "0.0.0.0:18123:8123", "ports"),
+        ("127.0.0.1:18123:8123", "127.0.0.1:8123:8123", "ports"),
+        ("cap_add: [CHOWN, ", "cap_add: [NET_ADMIN, CHOWN, ", "cap_add ['NET_ADMIN']"),
+        ("cap_add: [CHOWN, ", "cap_add: [CAP_NET_ADMIN, CHOWN, ", "cap_add ['CAP_NET_ADMIN']"),
+        ("cap_add: [NET_ADMIN]", "cap_add: [ALL]", "cap_add ['ALL']"),
+        ("    cap_drop: [ALL]\n", "", "cap_drop"),
+        ("[no-new-privileges:true]", "[seccomp:unconfined]", "security_opt"),
+        (BROKER, BROKER + "    privileged: true\n", "privileged"),
+        (BROKER, BROKER + "    networks: [camp-tender_default]\n", "networks"),
+        (BROKER, BROKER + "    volumes_from: ['container:camp-tender']\n", "volumes_from"),
+        (BROKER, BROKER + "    userns_mode: host\n", "userns_mode"),
+        (BROKER, BROKER + "    extra_hosts: ['real:host-gateway']\n", "extra_hosts"),
+        ("./mosquitto.conf:", "/run/camp-tender:", "volume /run/camp-tender"),
+        ("./mosquitto.conf:", "../../../var/run/docker.sock:", "volume ../../../var"),
+        ("../data/mock/homeassistant:", "../data/homeassistant:", "volume ../data/homeassistant"),
+        ("../data/mock/api_token", "../data/secrets/api_token", "secret api_token"),
+        ("MOCK_CAN: vcan0", "MOCK_CAN: can0", "MOCK_CAN=can0"),
+        ("MOCK_BROKER: broker", "MOCK_BROKER: host.docker.internal", "MOCK_BROKER"),
+        ("CAN_INTERFACE: vcan0", "CAN_INTERFACE: can0", "CAN_INTERFACE=can0"),
+        ("2.1.4-alpine@sha256:", "2.1.4-alpine#", "no digest"),
     ],
 )
-def test_a_way_out_of_the_mock_stack_is_detected(old: str, new: str) -> None:
+def test_a_way_out_of_the_mock_stack_is_detected(old: str, new: str, problem: str) -> None:
     assert old in MOCK_COMPOSE, "the file changed: update this sample"
-    assert rules.mock_compose_problems(MOCK_COMPOSE.replace(old, new))
+    found = rules.mock_compose_problems(MOCK_COMPOSE.replace(old, new))
+    assert any(problem in line for line in found), found
 
 
 def test_the_mock_runs_the_same_images_as_the_real_stack() -> None:
@@ -65,6 +89,19 @@ def test_the_mock_runs_the_same_images_as_the_real_stack() -> None:
     mock = yaml.safe_load(MOCK_COMPOSE)["services"]
     assert mock["homeassistant"]["image"] == real["homeassistant"]["image"]
     assert mock["broker"]["image"] == mock["can-bus"]["image"] == real["mosquitto"]["image"]
+
+
+def test_the_mock_keeps_the_gateways_mqtt_rules() -> None:
+    files = sorted((REPO / "mock_coach").glob("*.py"))
+    text = {path.name: path.read_text(encoding="utf-8") for path in files}
+    for name, source in text.items():
+        assert rules.retained_publishes(name, source) == []
+        assert rules.command_topics(name, source) == []
+    everything = "\n".join(text.values())
+    assert everything.count(".publish(") == 1
+    assert "client.publish(topic, payload, qos=0, retain=False)" in everything
+    assert everything.count(".subscribe(") == 1
+    assert "client.subscribe(pretend.request_topic, qos=0)" in everything
 
 
 def test_no_gateway_code_knows_about_the_mock() -> None:
@@ -242,6 +279,16 @@ def test_a_watchdog_without_power_is_offline_not_zero(scenario: Scenario) -> Non
     assert messages[ha.availability_topic("watchdog")] == "offline"
     assert ha.state_topic("watchdog") not in messages
     assert messages[ha.availability_topic("onecontrol")] == "online"
+
+
+def test_shore_power_also_carries_the_battery_charger() -> None:
+    simulated = coach()
+    simulated.seconds = 2 * 3600.0  # no solar at night
+    simulated.step(0.0)
+    reading = ha.readings(simulated)["watchdog"]
+    drawn = float(reading["power_line_1"] or 0) + float(reading["power_line_2"] or 0)
+    assert simulated.battery_w > 0
+    assert drawn > sum(simulated.watts) + simulated.battery_w
 
 
 def test_a_frozen_watchdog_claims_to_be_online_but_stops_reporting() -> None:
