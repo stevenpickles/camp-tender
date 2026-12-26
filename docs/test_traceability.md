@@ -113,7 +113,7 @@ What these tests do not cover:
 | I10 | The shipped broker settings refuse anonymous clients and every command topic | **broker** `shipped_acl_lets_nobody_command`, `anonymous_clients_are_refused` | None | M0 |
 | I11 | The shipped container starts locked down, reports its health truthfully and stops cleanly | **image** `the_image_starts_locked_down_and_serves_the_api`, `the_health_check_fails_when_the_api_does_not_answer`, `docker_stop_ends_it_cleanly` | M1B | M0, M1B |
 | I12 | Home Assistant can only pass on readings: one topic, listed fields, never retained | **ha** `nonsense_and_unknown_names_are_ignored`, `retained_messages_and_other_topics_are_ignored`, `the_automation_sends_every_field_and_only_readings`; **arch** `the_home_assistant_driver_only_reads_one_topic`, `a_wider_home_assistant_driver_is_detected`; **broker** `readings_go_from_home_assistant_to_the_gateway_and_no_other_way` | M2 | M0, M2 |
-| I13 | A frozen or silent Bluetooth source goes stale, then unavailable | **ha** `a_frozen_sensor_ages_although_messages_keep_coming`, `silence_from_home_assistant_makes_everything_unavailable` | M2 section 9, for real integrations | M0, M2 |
+| I13 | A frozen or silent Bluetooth source goes stale, then unavailable. OneControl values are vouched for instead, and say so | **ha** `a_frozen_sensor_ages_although_messages_keep_coming`, `silence_from_home_assistant_makes_everything_unavailable`, `shore_ages_by_change_and_onecontrol_sends_no_age`, `a_vouched_value_has_no_age_and_a_measured_one_does` | M2 section 9 for OneControl; M0 section 10e for the Watchdog | M0, M2, M4 |
 
 ## Outside this software
 

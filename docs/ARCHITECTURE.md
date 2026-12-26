@@ -301,10 +301,24 @@ converters.
     at these values.
   - The alternative was for the gateway to read Home Assistant's API. That needs an access token,
     which could also operate equipment.
-  - Each Watchdog reading carries its real age, so a frozen one still goes stale. OneControl values
-    change rarely, so the integration's "Data Healthy" sensor vouches for them instead: a single
-    frozen OneControl value is not noticed while that sensor stays on. TODO(M2): test it in the soak.
-  - It is off until `CAMP_TENDER_HA_READINGS_ENABLED` is set, after M2 fills in the entity IDs.
+  - **Watchdog readings age by change.** Their age is the time since any of them last changed. The time
+    since the last report would not do: with a stalled link the integration repeats its last values
+    every 30 s (upstream, v0.14.0). For up to 6 s after a reconnect that brings back old values, those
+    can still look fresh. TODO(M4): force a stall and time it (M0 section 10e).
+  - **OneControl values have no known age.** They change too rarely, so the integration's "Data Healthy"
+    sensor vouches for them, and clients are told so (`vouched`). It takes 15 s to 30 s to notice a dead
+    link (upstream, v1.0.62), so with the 2 s period they can stay valid for up to about 37 s after it
+    dies. One frozen value on a working link is not noticed at all. TODO(M2): time the first and look
+    for the second (M2 section 9).
+  - **Some have no read-only source.** In v1.0.62 lights, the water pump, water heater, furnace and air
+    conditioner exist only as writable entities, which M0 disables. Those readings stay unavailable on
+    the coach until IDS-CAN decoding or a decision about control provides them. **Never enable a
+    writable entity to get a reading.** The mock coach provides all of them, so it shows more than the
+    coach will.
+  - `position.` readings may say what a slide or awning is doing ("opening") rather than where it is.
+    M2 records the words.
+  - It is off until `CAMP_TENDER_HA_READINGS_ENABLED` is set, after M2 fills in the entity IDs (M0
+    section 9).
 
 ## ADR-7: One owner for each value
 
@@ -321,6 +335,8 @@ only while the primary is not valid.
 | Solar | MPPT | GX |
 | Generator running | Dedicated status input | GX |
 | Tanks | IDS-CAN | BLE |
+| Water pump, water heater, climate on or off | IDS-CAN | BLE |
+| Slide, awning and leveling status | IDS-CAN | BLE |
 
 OneControl's own battery voltage and generator state are kept apart, as `onecontrol.` fields, because
 this table gives those values to other sources.
@@ -332,6 +348,10 @@ this table gives those values to other sources.
 | 1 s or faster | more than 3 s | more than 10 s |
 | Slower than 1 s | more than 3 missed periods | more than 10 missed periods |
 
+The period is that of the messages which reach the gateway. The Watchdog measures every second, but Home Assistant
+passes its readings on every 2 s, so here they are stale after 6 s and unavailable after 20 s. Home Assistant's own
+warning comes at 10 s.
+
 ### Invariants
 
 - A missing, null or timed-out value is `unavailable` with no value. It is **never `0`**. An empty
@@ -340,7 +360,7 @@ this table gives those values to other sources.
 - A value restored after a restart is stale until a live reading confirms it.
 - Two valid sources that disagree produce `conflict`, not a guess or an average. The record names both
   readings.
-- Clients get each value's age, and each source's health, so that a dead source and a dead sensor can
+- Clients get each value's age, or are told that nobody knows it, and each source's health, so that a dead source and a dead sensor can
   be told apart.
 - Every record carries its boot ID, epochs and revision. A client can tell a restart from a gap.
 - A requested value is never shown as the actual value.

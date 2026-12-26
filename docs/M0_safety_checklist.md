@@ -297,6 +297,16 @@ entities out of the recorder. Until then the dashboard's shore power entities sh
 - [ ] CAN is off because its Compose profile is not started: use `docker compose up -d`, without `--profile can`.
       `docker ps` shows no `camp-tender`. The profile is for M1B and later, and inside it CAN is always listen-only.
 - [ ] The allowlist is empty or absent.
+- [ ] **Readings for the gateway (after the M2 entity IDs are in, section 7).** In this order, because once the IDs are
+      in, Home Assistant logs an error every 2 s until MQTT works:
+      1. `configs/mosquitto/acl` has both `camp-tender-ha/readings` lines from `acl.example`. Then
+         `docker compose restart mosquitto`.
+      2. Home Assistant's MQTT integration is connected as `homeassistant`, with retain left off.
+      3. The names in the `camp_tender_send_readings` automation are the real IDs. One without a **read-only** entity
+         keeps its placeholder and stays unavailable. **Never enable a writable entity for this.**
+      4. `CAMP_TENDER_HA_READINGS_ENABLED=true` in `.env`. The gateway itself still starts only with M1B.
+- [ ] The recorder leaves out action and automation events (`configuration.yaml`), or this would fill the SD card. So the
+      logbook cannot say which action changed something.
 - [ ] `CAMP_TENDER_API_HOST` is `127.0.0.1`. The router forwards no port to the Pi (8123, 8099 or 1883).
 
 ## 10. Add the Watchdog at M4
@@ -422,6 +432,10 @@ before relying on either. All write entities stay disabled, and the phones' OneC
       clears once data arrives. This removes the entities, so it tests a missing value. A frozen value older
       than 10 s, and a negative age (the clock stepping back), cannot be forced here: both were checked only
       in the pinned image, before M0.
+- [ ] **A stalled link.** Take the Watchdog out of radio range, or wrap it, without switching it off. Watch the gateway's
+      `shore.l1.voltage`: stale after ______ s, unavailable after ______ s. **Pass:** once stale, it does not turn valid
+      again until the link is really back, apart from at most 6 s after a reconnect. Seen as valid again: ______
+- [ ] With steady loads, the readings never go stale by themselves. (Their age is the time since any of them changed.)
 - [ ] OCTP worked normally all through.
 - [ ] Entity audit still clean at the end, without `--only`.
 

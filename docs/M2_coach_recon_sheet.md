@@ -186,6 +186,10 @@ Start: ____________  End: ____________
 - [ ] Bluetooth recovers through the D-Bus filter. Once, during the soak, run
       `sudo systemctl restart camp-tender-dbus-proxy` and time how long the integration takes to come back: ______.
       If it does not, restart Home Assistant and write it down: ____________
+- [ ] The gateway's view, if it runs. Break the OneControl link once, by moving the Pi out of range. Its tank readings turn
+      unavailable after ______ s (up to about 37 s is expected), and never show 0.
+- [ ] Look for a frozen value: compare a tank with the panel before and after it really changes. Did Home Assistant
+      follow? ☐ yes ☐ no. Time taken: ______
 - [ ] OCTP worked normally all through the soak. Notes: ____________
 - [ ] Entity audit still clean at the end: ☐ `scripts/ha_entity_audit.py --only ha_onecontrol`, plus the hand review in M0 section 6 (its "NOT CHECKED" list, and YAML entities without a `unique_id`)
 
