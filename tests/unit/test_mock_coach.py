@@ -76,6 +76,11 @@ BROKER = "  broker:\n"
         ("mock/api_token", "mock/${X:-../secrets/api_token}", "variable in"),
         ("configuration.yaml:ro", "configuration.yaml", "can write to ../configs/homeassistant"),
         ("./:/mock/mock_coach:ro", "./:/mock/mock_coach", "can write to ./"),
+        (
+            "../data/mock/homeassistant:",
+            "../data/mock/../../configs/homeassistant:",
+            "can write to ../data/mock/../../configs/homeassistant",
+        ),
         ("read_only: true", "read_only: false", "not read_only"),
         ("build: {context: ..,", "build: {network: host, context: ..,", "build"),
         ("MOCK_CAN: vcan0", "MOCK_CAN: can0", "MOCK_CAN=can0"),

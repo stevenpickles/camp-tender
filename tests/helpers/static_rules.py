@@ -393,7 +393,9 @@ def mock_compose_problems(text: str) -> list[str]:
         for volume in service.get("volumes", []):
             if not isinstance(volume, str) or not _in_the_mocks_folders(volume.partition(":")[0]):
                 found.append(f"{name}: volume {volume}")
-            elif not volume.startswith("../data/mock/") and not volume.endswith(":ro"):
+            elif not volume.endswith(":ro") and not _in_the_mocks_folders(
+                volume.partition(":")[0], ("data/mock",)
+            ):
                 found.append(f"{name}: can write to {volume}")
         environment = service.get("environment", {})
         if not isinstance(environment, dict):
@@ -421,10 +423,11 @@ def _strings(value: object) -> Iterator[str]:
         yield value
 
 
-def _in_the_mocks_folders(source: str) -> bool:
-    """Whether a path in mock_coach/docker-compose.yml stays in a folder the mock may use."""
+def _in_the_mocks_folders(
+    source: str, folders: tuple[str, ...] = ("mock_coach", "configs/homeassistant", "data/mock")
+) -> bool:
+    """Whether a path in mock_coach/docker-compose.yml really ends up in one of ``folders``."""
     if not source.startswith(("./", "../")):
         return False
     path = posixpath.normpath(posixpath.join("mock_coach", source))
-    allowed = ("mock_coach", "configs/homeassistant", "data/mock")
-    return any(path == folder or path.startswith(folder + "/") for folder in allowed)
+    return any(path == folder or path.startswith(folder + "/") for folder in folders)
