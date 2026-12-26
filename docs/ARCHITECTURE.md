@@ -328,8 +328,11 @@ prove its own silence.
 - Timestamps to 50 µs (owner's brief; check the Kvaser manual). Whether Linux records them, or a host
   timestamp like the HAT's, is to be checked at M1B. Only then can the Leaf be the timing reference
   when M3 and M5 compare traces.
-- Linux: mainline `kvaser_usb` through SocketCAN. The driver includes the Leaf v3's USB ID (verified
-  in `rpi-6.18.y`). **Never install CANlib on the same host.**
+- Linux: mainline `kvaser_usb` through SocketCAN. The driver source includes the Leaf v3's USB ID
+  (read in `rpi-6.18.y`). **Never install CANlib on the same host.**
+- The source turned `kvaser_usb` on in `rpi-6.18.y` on 2026-12-21 (`rpi-6.12.y` does not build it),
+  but the kernel package on the bench Pi on 2026-12-26, `6.18.65+rpt-rpi-v8`, was built without it.
+  Until an installed Pi kernel has it, the Leaf runs from the Windows PC. See M1, three-node bench.
 - Windows: CANlib with CanKing 7.
 - Silent Mode is the default. Transmitting needs an explicit bench flag, and happens only on the bench.
 
