@@ -5,8 +5,8 @@
 #   https://www.waveshare.com/wiki/2-CH_CAN_HAT
 # Not the 2-CH CAN HAT+ (SKU 27338): that board uses SPI1 and interrupts 22 and 13.
 # On this board those lines fail with "MCP251x didn't enter in conf mode after
-# reset" (bench Pi, 2026-12-26). The HAT+ has an ID EEPROM, so on a HAT+ the Pi
-# shows /proc/device-tree/hat; this board has none.
+# reset" (bench Pi, 2026-12-26). The HAT+ has an ID EEPROM, so a HAT+ should
+# show /proc/device-tree/hat; with this board it is absent.
 #
 # Seen on the bench Pi on 2026-12-26 with these lines, kernel 6.18.65+rpt-rpi-v8:
 # "mcp251x spi0.0 can0: MCP2515 successfully initialized" and the same for
@@ -24,7 +24,7 @@
 # name ships in /boot/firmware/overlays on this kernel, and the controllers come
 # up without it, so it is left out.
 
-# Keep can1 above can0. The kernel names the controllers in the order they are
+# Keep can1 above can0, as Waveshare's own page lists them. The kernel names the controllers in the order they are
 # probed, and the later overlay line is probed first. On the bench Pi, can0 first
 # gave can0 on spi0.1 on 5 of 5 boots. udev cannot swap two names that are both
 # taken, so 99-can-spi.rules failed ("File exists"), and camp-tender-can0 waited
