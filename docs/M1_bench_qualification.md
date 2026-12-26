@@ -6,8 +6,8 @@ Date: ____________  Pi OS and kernel (`uname -a`): ____________  HAT revision: _
 
 ## Rules for the whole bench
 
-- **One supply only.** The HAT feeds the Pi through its 5 V pins. **Never plug in the Pi's USB-C at the same time.**
-  Tape over the port.
+- **One supply only.** The 12 V to 5 V converter feeds the Pi's USB-C, and the HAT runs from the Pi's 5 V header.
+  **Nothing else may feed the 5 V pins.** The 2-CH CAN HAT has no power input of its own.
 - **One vehicle domain.** The HAT's two CAN channels share one isolated ground and supply. Never connect them to two
   independent vehicle systems.
 - Set the HAT logic voltage jumper to **3.3 V** (Waveshare wiki). The 5 V position can damage the Pi. Check it before
@@ -23,14 +23,19 @@ What we know, and from where:
 
 | Fact | Source |
 | --- | --- |
-| 7 to 36 V input, or 5 V; MCP2515; SN65HVD230; isolated; 16 MHz crystal | Waveshare wiki |
-| MP9447 buck regulator, 5.1 V out | Owner's brief. Check the board |
-| 1.6 A at 5 V | **Our review threshold, not a rating.** The wiki gives no output current |
-| SPI1, interrupts GPIO 22 and 13 | Waveshare wiki. Confirm in B1 |
+| Waveshare 2-CH CAN HAT, SKU 17912 (no plus) | The owner's order. Not the HAT+ (SKU 27338) this page first assumed |
+| 5 V from the Pi's header, no power input of its own; MCP2515; SN65HVD230 or SI65HVD230; isolated | Waveshare wiki |
+| 16 MHz oscillator | Waveshare wiki's config lines. Read the crystal in B1 |
+| SPI0: CAN_0 on CE0 (`spi0.0`), interrupt GPIO 23; CAN_1 on CE1 (`spi0.1`), GPIO 25 | Waveshare wiki. Both controllers found there on the bench Pi, 2026-12-26. Which terminal is which: B1 |
 
 ---
 
 # M1A: Power
+
+**M1A does not fit the bench yet.** It was written for the 2-CH CAN HAT+, whose own regulator feeds the Pi from 7 to
+36 V. The bench has the 2-CH CAN HAT, which has no power input: a 12 V to 5 V converter feeds the Pi's USB-C. TODO(M1B):
+rewrite M1A, and `scripts/bench_power_check.sh`, for that converter (its make and rating are needed). Until then M1A
+cannot pass, and M3 waits for it.
 
 Equipment: bench supply with current limit, inline ATC fuse holder with a **3 to 5 A** fuse, multimeter, HAT, Pi.
 
@@ -297,16 +302,11 @@ CAMP_TENDER_HIL_LEAF=can2 CAMP_TENDER_HIL_ACK=bench-only-no-coach-connected uv r
 
 ### B1. Find the SPI paths and fill in the TODO(M1B) items
 
-The Waveshare wiki gives this for a Pi 4. It is a starting point, not a verified fact:
+Use the lines in `host/config_txt_snippet.txt`: Waveshare's for the 2-CH CAN HAT, with **the can1 line above the can0
+line**. The snippet says why. On the bench Pi on 2026-12-26 they gave both controllers, with can0 on `spi0.0`, on 5 of 5
+boots.
 
-```
-dtparam=spi=on
-dtoverlay=spi1-3cs
-dtoverlay=mcp2515,spi1-1,oscillator=16000000,interrupt=22
-dtoverlay=mcp2515,spi1-2,oscillator=16000000,interrupt=13
-```
-
-- [ ] Compare it with the crystal marking, the wiki for your revision, and `/boot/firmware/overlays/README`.
+- [ ] Compare them with the crystal marking, the wiki for your board, and `/boot/firmware/overlays/README`.
 - [ ] After reboot, `dmesg | grep -i mcp` shows two controllers and no errors.
 - [ ] Record the paths:
 
