@@ -16,6 +16,7 @@ Each name was checked against the suite, and its test read. Put `test_` in front
 | **store** | `tests/unit/test_state_store.py` |
 | **mqtt** | `tests/unit/test_mqtt_pub.py` |
 | **gx** | `tests/unit/test_victron_gx.py` |
+| **ha** | `tests/unit/test_home_assistant.py` |
 | **arch** | `tests/unit/test_architecture.py` |
 | **mock** | `tests/unit/test_mock_coach.py` |
 | **cli** | `tests/unit/test_cli.py` |
@@ -91,7 +92,7 @@ What these tests do not cover:
 | S3 | A stuck background task cannot show old data as valid | **store** `a_snapshot_ages_without_any_background_task` | None | M0 |
 | S4 | Combined power only when both legs are valid | **store** `l1_and_l2_age_independently`, `conflict_is_not_usable_as_power` | M4 | M0, M4 |
 | S5 | Only the primary or secondary owner can write a value | **store** `unowned_source_is_refused`, `secondary_only_when_primary_is_not_valid` | M4 | M0, M4 |
-| S6 | Two valid owners that disagree give `conflict` | **store** `two_valid_owners_that_disagree_conflict` | M4 | M0, M4 |
+| S6 | Two valid owners that disagree give `conflict` | **store** `two_valid_owners_that_disagree_conflict`, `a_conflict_names_both_readings_and_nothing_else_does` | M4 | M0, M4 |
 | S7 | Restored values start stale | **store** `restored_value_is_never_valid`, `live_replaces_restored_but_not_the_reverse` | None | M0 |
 | S8 | Snapshots are atomic; a gap forces a resync | **store** `snapshot_plus_deltas_equals_the_store`, `dropped_history_and_unknown_revisions_are_gaps`; **ws** `slow_client_is_told_to_resync`, `changes_between_every_two_messages_are_neither_lost_nor_repeated` | None | M0 |
 | S9 | Safety timing never uses the wall clock | **arch** `safety_modules_never_read_the_wall_clock`; **lifecycle** `wall_clock_jumps_change_nothing`, `monotonic_going_backwards_denies`; **store** `a_clock_that_steps_back_or_breaks_makes_values_unavailable` | None | M0 |
@@ -111,6 +112,8 @@ What these tests do not cover:
 | I9 | The Kvaser harness cannot transmit without the bench flag | **harness** `transmit_needs_the_exact_acknowledgement`, `silent_is_the_default`, `cli_refuses_to_transmit_without_acknowledgement` | M1B | M0, M1B |
 | I10 | The shipped broker settings refuse anonymous clients and every command topic | **broker** `shipped_acl_lets_nobody_command`, `anonymous_clients_are_refused` | None | M0 |
 | I11 | The shipped container starts locked down, reports its health truthfully and stops cleanly | **image** `the_image_starts_locked_down_and_serves_the_api`, `the_health_check_fails_when_the_api_does_not_answer`, `docker_stop_ends_it_cleanly` | M1B | M0, M1B |
+| I12 | Home Assistant can only pass on readings: one topic, listed fields, never retained | **ha** `nonsense_and_unknown_names_are_ignored`, `retained_messages_and_other_topics_are_ignored`, `the_automation_sends_every_field_and_only_readings`; **arch** `the_home_assistant_driver_only_reads_one_topic`, `a_wider_home_assistant_driver_is_detected`; **broker** `readings_go_from_home_assistant_to_the_gateway_and_no_other_way` | M2 | M0, M2 |
+| I13 | A frozen or silent Bluetooth source goes stale, then unavailable | **ha** `a_frozen_sensor_ages_although_messages_keep_coming`, `silence_from_home_assistant_makes_everything_unavailable` | M2 section 9, for real integrations | M0, M2 |
 
 ## Outside this software
 

@@ -30,7 +30,7 @@ features, and a safety test is never weakened to make a change pass.
   frame on IDS-CAN, and addresses move across power cycles.
 - One process owns `can0`. No `can2tcp`, no shared CAN sockets.
 - MQTT is telemetry only: never subscribe to a command topic, never publish
-  retained, QoS 0. Commands arrive only over the authenticated REST endpoint.
+  retained, QoS 0. Only the GX and Home Assistant drivers subscribe, for readings. Commands arrive only over the authenticated REST endpoint.
 - Nothing is replayed after a reconnect, restart or reboot.
 - A missing or timed-out value is `unavailable`, never `0`.
 - Never invent a hardware fact (node address, frame byte, device-tree path,

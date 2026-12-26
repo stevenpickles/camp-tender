@@ -205,6 +205,12 @@ Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them
 | Slide states | | | ☐ |
 | Awning states | | | ☐ |
 | Generator state | | | ☐ |
+| Leveling state | | | ☐ |
+| Interior lights, awning light (state) | | | ☐ |
+| Air conditioner, furnace (state) | | | ☐ |
+| Water pump, water heater (state) | | | ☐ |
+
+One that has no read-only entity: write "none". Its writable entity stays disabled all the same.
 
 The Watchdog's IDs (shore voltage and current, error code, Neutral Detection) are filled in at M4, in M0 section 10d.
 Leave them out here: they do not exist yet.

@@ -33,9 +33,11 @@ flowchart LR
   S --> WS[REST + WebSocket] --> C[HA, phone, wall display]
   S --> MQ[MQTT, telemetry only] --> C
   BLE[OneControl + Watchdog BLE] --> HA[Home Assistant integrations]
+  HA -->|readings only, one MQTT topic| S
 ```
 
-BLE data stays inside Home Assistant in Phase 1. This package has no BLE driver.
+In Phase 1 the BLE links live in Home Assistant, which passes their readings to the gateway (ADR-6). This package
+has no BLE driver.
 
 ## ADR-1: Direct IDS-CAN tap
 
@@ -128,6 +130,10 @@ Disabling entities stops people, automations and voice from sending commands. It
 A relay ON and a motor FORWARD are the **same frame shape** on IDS-CAN (upstream). Only
 the identity of the target tells them apart. That is why identity checks matter more here
 than frame checks.
+
+**The goal is control from the UI** (the owner, 2026-12-26: "eventually ... all controllable parts of the camper").
+Read-only is where the project is, not where it ends. This table is what the code enforces today. Moving anything out
+of C or D is a separate decision for each kind of equipment, with its own interlocks and review.
 
 **Winter trip rule: control the furnace and tank heaters only from the factory panel.**
 
@@ -288,6 +294,17 @@ converters.
 - After any GX reconnect, all GX values are unavailable until the full publish completes.
 - The solar controller, inverter, shunt and BMS models are not known yet. M2 records them and M4
   decides.
+- OneControl and Watchdog readings over BLE: **passed on by Home Assistant** (the owner's decision,
+  2026-12-26), so that the gateway can serve every value to the UI. Home Assistant publishes one
+  message every 2 s to `camp-tender-ha/readings`; the gateway subscribes to that topic alone.
+  - Readings only. No command travels over MQTT in either direction, and the gatekeeper never looks
+    at these values.
+  - The alternative was for the gateway to read Home Assistant's API. That needs an access token,
+    which could also operate equipment.
+  - Each Watchdog reading carries its real age, so a frozen one still goes stale. OneControl values
+    change rarely, so the integration's "Data Healthy" sensor vouches for them instead: a single
+    frozen OneControl value is not noticed while that sensor stays on. TODO(M2): test it in the soak.
+  - It is off until `CAMP_TENDER_HA_READINGS_ENABLED` is set, after M2 fills in the entity IDs.
 
 ## ADR-7: One owner for each value
 
@@ -305,6 +322,9 @@ only while the primary is not valid.
 | Generator running | Dedicated status input | GX |
 | Tanks | IDS-CAN | BLE |
 
+OneControl's own battery voltage and generator state are kept apart, as `onecontrol.` fields, because
+this table gives those values to other sources.
+
 ### Freshness
 
 | Normal period | Stale after | Unavailable after |
@@ -318,7 +338,10 @@ only while the primary is not valid.
   tank and a dead sensor must not look the same.
 - Total shore power is reported only when L1 and L2 are both valid.
 - A value restored after a restart is stale until a live reading confirms it.
-- Two valid sources that disagree produce `conflict`, not a guess or an average.
+- Two valid sources that disagree produce `conflict`, not a guess or an average. The record names both
+  readings.
+- Clients get each value's age, and each source's health, so that a dead source and a dead sensor can
+  be told apart.
 - Every record carries its boot ID, epochs and revision. A client can tell a restart from a gap.
 - A requested value is never shown as the actual value.
 - MQTT is never retained and always QoS 0, so a broker cannot serve an old reading as current.
