@@ -210,6 +210,28 @@ def test_one_shot_detection_ignores_comments() -> None:
 
 UNIT = REPO / "host" / "camp-tender-can0.service"
 SCRIPT = REPO / "scripts" / "can0_listen_only.sh"
+UDEV = REPO / "host" / "99-can-spi.rules"
+
+
+def test_can0_unit_and_udev_rule_name_the_same_device() -> None:
+    unit, udev = UNIT.read_text(encoding="utf-8"), UDEV.read_text(encoding="utf-8")
+    assert rules.can0_device_problems(unit, udev) == []
+
+
+@pytest.mark.parametrize(
+    ("where", "old", "new"),
+    [
+        (UNIT, "CAN0_SPI_DEVICE=spi0.0", "CAN0_SPI_DEVICE=spi0.1"),
+        (UDEV, 'KERNELS=="spi0.0", NAME="can0"', 'KERNELS=="spi0.1", NAME="can0"'),
+        (UDEV, 'KERNELS=="spi0.0", NAME="can0"', '# KERNELS=="spi0.0", NAME="can0"'),
+        (UNIT, "Environment=CAN0_SPI_DEVICE=spi0.0", "# Environment=CAN0_SPI_DEVICE=spi0.0"),
+    ],
+)
+def test_can0_device_drift_is_detected(where: Path, old: str, new: str) -> None:
+    texts = {path: path.read_text(encoding="utf-8") for path in (UNIT, UDEV)}
+    assert old in texts[where], "the file changed: update this sample"
+    texts[where] = texts[where].replace(old, new)
+    assert rules.can0_device_problems(texts[UNIT], texts[UDEV])
 
 
 def test_can0_service_configures_listen_only_or_fails() -> None:
