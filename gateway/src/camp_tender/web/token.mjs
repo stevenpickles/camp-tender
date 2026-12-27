@@ -19,12 +19,17 @@ export class TokenStore {
     return this.held;
   }
 
+  /** False if it will be gone after a reload. */
   save(token, remember) {
     this.clear();
     this.held = token;
     try {
-      this.stores[remember ? 1 : 0]?.setItem(KEY, token);
-    } catch { /* kept in memory only */ }
+      const store = this.stores[remember ? 1 : 0];
+      store.setItem(KEY, token);
+      return store.getItem(KEY) === token;
+    } catch {
+      return false; // kept in memory only
+    }
   }
 
   clear() {

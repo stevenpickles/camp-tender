@@ -16,6 +16,7 @@ dependencies = [
     "pydantic>=2,<3",
     "python-can==4.7.0",
     "pyyaml>=6,<7",
+    "segno>=1.6.6,<2",
     "uvicorn==0.58.0",
     "websockets>=13",
 ]

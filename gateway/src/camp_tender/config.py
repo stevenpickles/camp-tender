@@ -90,6 +90,9 @@ class Settings(BaseModel):
 
     allowlist_path: Path | None = None
 
+    # Where paired devices are kept. Its folder must be writable. Unset, pairing is off.
+    devices_path: Path | None = None
+
     gx_enabled: bool = False
     gx_host: str | None = None
     gx_port: Port = 1883

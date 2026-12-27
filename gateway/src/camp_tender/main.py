@@ -22,6 +22,7 @@ import uvicorn
 
 from camp_tender.api import MAX_MESSAGE_BYTES, create_app
 from camp_tender.config import ConfigError, Settings, load_allowlist
+from camp_tender.devices import DeviceFileError, DeviceRegistry
 from camp_tender.drivers.base import Sample
 from camp_tender.drivers.home_assistant import (
     HA_FIELDS,
@@ -162,12 +163,14 @@ class Gateway:
                 skip=[f.logical_device_id for f in ha_fields] if self.ha else (),
             )
 
+        self.devices = DeviceRegistry(settings.devices_path)
         self.app = create_app(
             store=self.store,
             gatekeeper=self.gatekeeper,
             command_driver=self.can,
             token=settings.api_token.get_secret_value(),
             mock=self.mock,
+            devices=self.devices,
         )
 
     def _make_inventory(self) -> NodeInventory:
@@ -234,6 +237,7 @@ class Gateway:
             server.should_exit = True
             await asyncio.wait({api}, timeout=STOP_TIMEOUT_S)
             await _cancel(api, housekeeping, stopping)
+            await self.devices.settle(STOP_TIMEOUT_S)
         if not stop.is_set():
             for task in (api, housekeeping):
                 if not task.cancelled():
@@ -332,7 +336,7 @@ def run(
         asyncio.run(
             _main(settings, allowlist, build or Gateway), loop_factory=asyncio.SelectorEventLoop
         )
-    except (ConfigError, OSError) as exc:
+    except (ConfigError, DeviceFileError, OSError) as exc:
         logger.error("cannot start: %s", exc)
         sys.exit(1)
 

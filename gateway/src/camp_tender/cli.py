@@ -1,4 +1,4 @@
-"""``camp-tenderctl``: receive-only capture and capture comparison.
+"""``camp-tenderctl``: receive-only capture, capture comparison, and pairing a first device.
 
 Exit codes: 0 success, 1 frames were lost or the traces differ, 2 bad input or no bus.
 
@@ -9,6 +9,8 @@ CanKing or Kvaser trace to that format before comparing it.
 from __future__ import annotations
 
 import argparse
+import http.client
+import json
 import math
 import re
 import sys
@@ -21,6 +23,9 @@ from itertools import chain, islice
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
+import segno
+
+from camp_tender.config import ConfigError, Settings
 from camp_tender.drivers.ids_can import (
     CanBus,
     CanLinkError,
@@ -574,6 +579,36 @@ def _cmd_trace_compare(args: argparse.Namespace) -> int:
 # --- command line ----------------------------------------------------------------------
 
 
+def _cmd_pair(args: argparse.Namespace) -> int:
+    """Ask the running gateway, with its own API token, and show the answer as a QR code."""
+    settings = Settings.from_env()
+    host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(settings.api_host, settings.api_host)  # noqa: S104
+    connection = http.client.HTTPConnection(host, settings.api_port, timeout=10)
+    try:
+        connection.request(
+            "POST",
+            "/api/v1/pairing-codes",
+            json.dumps({"origin": args.address.rstrip("/")}),
+            {
+                "Authorization": f"Bearer {settings.api_token.get_secret_value()}",
+                "Content-Type": "application/json",
+            },
+        )
+        response = connection.getresponse()
+        status, answer = response.status, json.loads(response.read())
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise InputError(f"the gateway did not answer: {exc}") from exc
+    finally:
+        connection.close()
+    if status != 201:
+        raise InputError(f"the gateway refused: {answer.get('detail') or answer.get('reason')}")
+    segno.make(answer["url"], error="m", micro=False).terminal(compact=True)
+    seconds = answer["expires_in_ms"] // 1000
+    print(f"Scan this with the new device within {seconds} s, or open this link there:")
+    print(answer["url"])
+    return EXIT_OK
+
+
 def _positive_float(text: str) -> float:
     value = float(text)
     if not 0 < value < math.inf:
@@ -641,6 +676,12 @@ def build_parser() -> argparse.ArgumentParser:
         "reported number: a gateway that stopped early looks the same",
     )
     compare.set_defaults(run=_cmd_trace_compare)
+
+    pair = commands.add_parser(
+        "pair", help="show a QR code that adds a device; run it where the gateway runs"
+    )
+    pair.add_argument("address", help="where devices open the web UI, such as https://name")
+    pair.set_defaults(run=_cmd_pair)
     return parser
 
 
@@ -649,7 +690,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     run: Callable[[argparse.Namespace], int] = args.run
     try:
         return run(args)
-    except (InputError, CanLinkError, LinkModeError, LockHeldError) as exc:
+    except (InputError, ConfigError, CanLinkError, LinkModeError, LockHeldError) as exc:
         print(f"camp-tenderctl: {exc}", file=sys.stderr)
         return EXIT_ERROR
 

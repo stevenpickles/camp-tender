@@ -2,7 +2,7 @@
    become markup. The Content-Security-Policy refuses the alternatives as well. */
 
 const SVG = 'http://www.w3.org/2000/svg';
-const SVG_TAGS = new Set(['svg', 'use', 'rect', 'line']);
+const SVG_TAGS = new Set(['svg', 'use', 'rect', 'line', 'path']);
 
 /** ``h('p.note', {role: 'note'}, 'text', child)``. False, null and undefined are left out. */
 export function h(spec, attributes = {}, ...children) {
