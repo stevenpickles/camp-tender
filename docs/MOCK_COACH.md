@@ -34,6 +34,7 @@ On the Pi, from the repository folder:
 
 ```
 mkdir -p data/mock/homeassistant
+sudo install -d -o 10001 -g 10001 -m 700 data/mock/gateway
 openssl rand -hex 32 > data/mock/api_token && chmod 644 data/mock/api_token
 sudo modprobe vcan
 docker compose -f mock_coach/docker-compose.yml up -d --build
@@ -60,6 +61,26 @@ battery and tanks, and the energy meter jumps: forward, or back if you chose a s
 
 With the tunnel above running, open <http://localhost:18099>. It asks for the token in `data/mock/api_token`. Every page
 from the mock says "Mock data" at the top.
+
+## Open it on a phone
+
+With the Pi and the phone on one Tailscale network, publish the mock there once. HTTPS certificates must be on for that
+network, and they put the Pi's name in a public log.
+
+```
+sudo tailscale serve --bg --https=443 http://127.0.0.1:18099
+```
+
+Then show a QR code for the first device, and scan it with the phone's camera:
+
+```
+docker compose -f mock_coach/docker-compose.yml exec gateway camp-tenderctl pair https://<pi>.<tailnet>.ts.net
+```
+
+More devices can be added from the phone itself, under **Devices** at the bottom. A device can be removed there too.
+
+A phone's browser may forget its token. Safari is known to clear a site's data if it is not visited for some time, and a
+page saved to the Home Screen may keep its own. If it asks for the token again, scan a new code and remove the old entry.
 
 ## Switch a light
 

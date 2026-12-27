@@ -65,7 +65,10 @@ services:
     # The mock's own gateway: the real code, but it may switch the pretend lights.
     entrypoint: [python, -m, mock_coach.gateway]
     working_dir: /mock
-    volumes: ["./:/mock/mock_coach:ro"]
+    volumes:
+      - ./:/mock/mock_coach:ro
+      # Paired devices. The folder must belong to 10001, the gateway's user.
+      - ../data/mock/gateway:/var/lib/camp-tender
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
@@ -79,6 +82,7 @@ services:
       CAMP_TENDER_CAN_LOCK_PATH: /tmp/vcan0.lock
       CAMP_TENDER_API_TOKEN_FILE: /run/secrets/api_token
       CAMP_TENDER_API_HOST: 0.0.0.0
+      CAMP_TENDER_DEVICES_PATH: /var/lib/camp-tender/devices.json
       CAMP_TENDER_MQTT_ENABLED: "true"
       CAMP_TENDER_MQTT_HOST: broker
       CAMP_TENDER_HA_READINGS_ENABLED: "true"

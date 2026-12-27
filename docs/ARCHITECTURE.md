@@ -302,6 +302,18 @@ anything is wrong, then exceptions, six main figures, and a list of every readin
   Content-Security-Policy lets only these files run and lets them talk only to the gateway.
 - **The token** is typed once. It goes in the `Authorization` header and in the WebSocket's first
   message, never in a URL. It is forgotten with the tab, unless the user has it remembered.
+- **Paired devices** (`devices.py`) have a token each, so nobody types one and a lost phone can be
+  removed alone. A signed-in screen, or `camp-tenderctl pair`, shows a QR code with a pairing code. The
+  new device trades that for its own token and keeps it.
+  - A code works once, for two minutes, and only the newest one works. It is in the part of the link
+    after `#`, which browsers do not send, and the page takes it out of the address bar at once.
+  - The gateway stores hashes of tokens, never the tokens or codes.
+  - **Every paired device has full control, and can add and remove devices** (the owner's decision,
+    2026-12-26, for the proof of concept). TODO(M5): decide again before anything real can be switched,
+    for example a view-only choice for guests.
+  - Removing a device closes its connection and cancels the waiting code. A command that the gateway had
+    already accepted is not taken back. Devices that the removed one had added stay, so check the list.
+  - It is off unless `CAMP_TENDER_DEVICES_PATH` is set. So far only the mock coach sets it.
 - **Exceptions.** One dead source is one exception, not one for each of its readings. Warning levels
   are in `web/limits.mjs`. They are design choices, not facts about this coach.
 - **What the coach does not have** is listed by the owner in `CAMP_TENDER_NOT_FITTED`. The gateway then
@@ -316,7 +328,10 @@ anything is wrong, then exceptions, six main figures, and a list of every readin
   confirmed" after 10 s without it. Nothing is retried, and nothing survives a lost link or a reload.
 
 The API still listens on `127.0.0.1` over plain HTTP. On a network, anyone who can listen could read
-the token. **Opening it to phones is a separate decision, not made yet.**
+the token. **Phones reach it over the owner's Tailscale network** (decided 2026-12-26): `tailscale serve`
+on the Pi adds HTTPS and passes requests to the loopback port, for that network only. Funnel, which would
+open it to the internet, must stay off. So far only the mock coach is published. How a wall display gets
+in without the internet is still open.
 
 ## ADR-6: Native power protocols
 

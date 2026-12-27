@@ -35,7 +35,7 @@ encoder is deliberately unimplemented, so this version cannot operate equipment.
 The gateway serves it at `/`, on `127.0.0.1:8099` by default. It asks once for the
 API token. To see it from another computer, use a tunnel:
 `ssh -L 8099:127.0.0.1:8099 <user>@<pi>`, then open <http://localhost:8099>. The
-API is plain HTTP, so opening it to phones on the network is a separate decision
+API is plain HTTP, so phones reach it through Tailscale, which adds HTTPS
 ([ADR-5](docs/ARCHITECTURE.md#adr-5-one-web-ui)).
 
 ## Develop

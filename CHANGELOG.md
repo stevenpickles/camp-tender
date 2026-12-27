@@ -27,6 +27,10 @@ Notable changes to camp-tender. The format follows
   the gateway offers them. Pretend data from the mock coach says so on screen.
   The API still listens on the Pi only. `CAMP_TENDER_NOT_FITTED` lists what the
   coach does not have; anything else that is missing warns.
+- Devices can be paired by scanning a QR code instead of typing the API token, and
+  removed one by one. The first code comes from `camp-tenderctl pair`. Each paired
+  device has full control. Off unless `CAMP_TENDER_DEVICES_PATH` is set, which
+  only the mock coach does so far.
 - The API tells clients what they may offer to control and whether anything can
   send. On the real gateway that is nothing.
 - The mock coach's lights can be switched, through the real command path and on
