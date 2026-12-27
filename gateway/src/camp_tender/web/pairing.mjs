@@ -86,7 +86,8 @@ export class DevicePanel {
     const { devices: before, code } = this;
     const answer = await this.#send('GET', '/api/v1/devices', null);
     this.loading = false;
-    if (!answer) return;
+    // A list from before a removal would bring the removed device back.
+    if (!answer || this.devices !== before) return;
     if (answer.status === 200 && Array.isArray(answer.body?.devices)) {
       this.devices = answer.body.devices;
       const added = before && this.devices.find((d) => !before.some((old) => old.id === d.id));

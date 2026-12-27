@@ -18,6 +18,7 @@ function rig() {
       if (set) return set();
       if (method === 'GET') return { status: 200, body: { devices: it.devices, code_id: it.code } };
       if (method === 'POST') return { status: 201, body: CODE };
+      it.devices = it.devices.filter((d) => !path.endsWith(`/${d.id}`));
       return { status: 204, body: null };
     },
     clock: () => it.now, origin: 'https://c', changed: () => {}, unauthorized: () => { it.out += 1; },
@@ -124,6 +125,21 @@ test('an open panel notices what other screens do', async () => {
   assert.equal(it.panel.note, 'iPhone is no longer on the list.');
 });
 
+test('a list from before a removal does not bring the device back', async () => {
+  const it = rig();
+  it.devices = [WALL, PHONE];
+  await it.panel.toggle();
+  let answer;
+  it.answers.set('GET /api/v1/devices', () => new Promise((resolve) => { answer = resolve; }));
+  const early = it.panel.refresh();
+  it.panel.askToRemove('p');
+  await it.panel.remove('p');
+  answer({ status: 200, body: { devices: [WALL, PHONE], code_id: null } });
+  await early;
+  assert.deepEqual(it.panel.devices, [WALL]);
+  assert.equal(it.panel.note, 'iPhone was removed.');
+});
+
 test('removing takes two steps and names the device', async () => {
   const it = rig();
   it.devices = [WALL, PHONE];
@@ -131,10 +147,6 @@ test('removing takes two steps and names the device', async () => {
   await it.panel.remove('p');
   assert.ok(!it.sent.some(([method]) => method === 'DELETE'));
   it.panel.askToRemove('p');
-  it.answers.set('DELETE /api/v1/devices/p', () => {
-    it.devices = [WALL];
-    return { status: 204, body: null };
-  });
   await it.panel.remove('p');
   assert.deepEqual(it.sent.filter(([method]) => method === 'DELETE').map(([, path]) => path),
     ['/api/v1/devices/p']);
@@ -144,7 +156,10 @@ test('removing takes two steps and names the device', async () => {
 test('a removal that was not stored says so', async () => {
   const it = rig();
   await it.panel.toggle();
-  it.answers.set('DELETE /api/v1/devices/w', () => ({ status: 500, body: { reason: 'not_saved' } }));
+  it.answers.set('DELETE /api/v1/devices/w', () => {
+    it.devices = [];
+    return { status: 500, body: { reason: 'not_saved' } };
+  });
   it.panel.askToRemove('w');
   await it.panel.remove('w');
   assert.match(it.panel.note, /could come back/);
