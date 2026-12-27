@@ -37,11 +37,11 @@ for file in ca.crt issuer.pem server.pem; do
   if [[ -e $file && ! -f $file ]]; then fail "$folder/$file is not a file. Remove it and run this again"; fi
 done
 work=$(mktemp -d ./new.XXXXXX)
+memory=$work
+trap 'rm -rf "$work" "$memory"' EXIT
 # The authority's key is kept in memory where there is a place for it: a file deleted from an
 # SD card can sometimes be read back.
-memory=$work
-if [[ -d /dev/shm && -w /dev/shm ]]; then memory=$(mktemp -d /dev/shm/local_https.XXXXXX); fi
-trap 'rm -rf "$work" "$memory"' EXIT
+memory=$(mktemp -d /dev/shm/local_https.XXXXXX 2>/dev/null) || memory=$work
 
 echo "the clock says $(date -u '+%Y-%m-%d %H:%M UTC'). If that is wrong, set it and run this again."
 
