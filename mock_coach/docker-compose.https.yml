@@ -1,0 +1,36 @@
+# HTTPS for the mock's screen on the local network. See docs/MOCK_COACH.md.
+#
+#   MOCK_HTTPS_BIND=<this Pi's address> docker compose -f mock_coach/docker-compose.https.yml up -d
+#
+# A project of its own, so that the mock stack stays closed to the network by itself. Without
+# MOCK_HTTPS_BIND only this Pi can reach it. It needs the files from scripts/local_https.sh.
+
+name: camp-tender-mock-https
+
+services:
+  https:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    # Must be able to read server.key: the first user on Raspberry Pi OS.
+    user: "1000:1000"
+    restart: unless-stopped
+    ports: ["${MOCK_HTTPS_BIND:-127.0.0.1}:8443:8443"]
+    cap_drop: [ALL]
+    # The image's program is marked with this capability and does not start without it.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: ["/data:size=1m,mode=1777", "/config:size=1m,mode=1777"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The two files by name: the authority's key must never be in here.
+      - ../data/mock/https/server.crt:/certs/server.crt:ro
+      - ../data/mock/https/server.key:/certs/server.key:ro
+    networks: [mock]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+networks:
+  mock:
+    name: camp-tender-mock_default
+    external: true
