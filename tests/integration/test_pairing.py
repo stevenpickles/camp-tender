@@ -214,6 +214,9 @@ async def test_pairing_is_off_unless_it_is_set_up() -> None:
     async with client_for(app, TOKEN) as client:
         for response in (await client.get(DEVICES), await client.post(CODES, json=ORIGIN)):
             assert (response.status_code, response.json()["reason"]) == (503, "pairing_off")
+    async with client_for(app) as client:
+        response = await client.post(PAIR_PATH, json={"code": "x", "name": "x"})
+        assert response.status_code == 401, "then it is a path like any other"
 
 
 # --- camp-tenderctl pair ---

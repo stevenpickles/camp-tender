@@ -103,7 +103,7 @@ class _Body(BaseModel):
 
 
 class _CodeRequest(_Body):
-    origin: str = Field(max_length=300)
+    origin: str = Field(max_length=120)
 
 
 class _PairRequest(_Body):
@@ -134,13 +134,15 @@ class _Auth:
 class _RequireBearer:
     """Guards every HTTP path, unknown ones included, so a new route starts closed.
 
-    The exceptions are /healthz, the web UI's own files and PAIR_PATH, each by its exact path.
+    The exceptions are /healthz, the web UI's own files and, where pairing is set up, PAIR_PATH,
+    each by its exact path.
     WebSockets authenticate in their own handler, because browsers cannot set headers there.
     """
 
-    def __init__(self, app: ASGIApp, auth: _Auth) -> None:
+    def __init__(self, app: ASGIApp, auth: _Auth, pairing: bool) -> None:
         self._app = app
         self._auth = auth
+        self._pairing = pairing
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and not (
@@ -154,7 +156,7 @@ class _RequireBearer:
 
     def _refusal(self, scope: Scope) -> JSONResponse | None:
         headers = Headers(scope=scope)
-        if (scope["method"], scope["path"]) != ("POST", PAIR_PATH):
+        if not self._pairing or (scope["method"], scope["path"]) != ("POST", PAIR_PATH):
             caller = self._auth.header_caller(headers.get("authorization", ""))
             if caller is None:
                 return _unauthorized()
@@ -237,7 +239,7 @@ def create_app(
     registry = devices if devices is not None else DeviceRegistry()
     auth = _Auth(token, registry)
     app = FastAPI(title="camp-tender", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(_RequireBearer, auth=auth)
+    app.add_middleware(_RequireBearer, auth=auth, pairing=registry.enabled)
     add_routes(app)
 
     def _command_state() -> dict[str, Any]:
@@ -395,7 +397,7 @@ def create_app(
             }
             for device in registry.devices
         ]
-        return JSONResponse({"devices": shown}, headers=_NO_STORE)
+        return JSONResponse({"devices": shown, "code_id": registry.code_id}, headers=_NO_STORE)
 
     @app.post("/api/v1/pairing-codes")
     async def pairing_codes(wanted: _CodeRequest, request: Request) -> JSONResponse:
@@ -407,7 +409,14 @@ def create_app(
         except PairingError as exc:
             return _not_paired(exc)
         url = pairing_url(wanted.origin, made.code)
-        answer = {"url": url, "qr": qr_rows(url), "expires_in_ms": round(made.ttl_s * 1000)}
+        logger.info("%r made a pairing code", request.state.caller.name)
+        answer = {
+            "url": url,
+            # A few ms on a PC and more on a Pi, on the loop that times the commands.
+            "qr": await asyncio.to_thread(qr_rows, url),
+            "code_id": made.id,
+            "expires_in_ms": round(made.ttl_s * 1000),
+        }
         return JSONResponse(answer, status_code=201, headers=_NO_STORE)
 
     @app.post(PAIR_PATH)
@@ -419,12 +428,14 @@ def create_app(
         try:
             device, device_token = await registry.pair(wanted.code, name)
         except PairingError as exc:
+            logger.warning("refused to pair a device: %s", exc.reason)
             return _not_paired(exc)
         answer = {"token": device_token, "name": device.name}
         return JSONResponse(answer, status_code=201, headers=_NO_STORE)
 
     @app.delete("/api/v1/devices/{device_id}")
-    async def remove_device(device_id: str) -> Response:
+    async def remove_device(device_id: str, request: Request) -> Response:
+        logger.info("%r asks to remove device %r", request.state.caller.name, device_id[:40])
         try:
             found = await registry.remove(device_id)
         except PairingError as exc:

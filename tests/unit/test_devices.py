@@ -130,6 +130,37 @@ async def test_a_removal_during_a_pairing_is_not_undone(
     assert stored.identify(wall_token) is not None
 
 
+async def test_a_change_is_stored_although_its_request_was_cancelled(
+    registry: DeviceRegistry, path: Path
+) -> None:
+    phone, phone_token = await registry.pair(registry.new_code().code, "Phone")
+    pairing = asyncio.create_task(registry.pair(registry.new_code().code, "Wall"))
+    await asyncio.sleep(0)
+    removal = asyncio.create_task(registry.remove(phone.id))
+    await asyncio.sleep(0)
+    pairing.cancel()
+    removal.cancel()
+    await asyncio.gather(pairing, removal, return_exceptions=True)
+    await registry.settle(5)
+    stored = DeviceRegistry(path)
+    assert stored.identify(phone_token) is None
+    assert [d.name for d in stored.devices] == [d.name for d in registry.devices] == ["Wall"]
+
+
+async def test_the_code_that_works_is_named_until_it_does_not(
+    registry: DeviceRegistry, clock: FakeClock
+) -> None:
+    assert registry.code_id is None
+    made = registry.new_code()
+    assert registry.code_id == made.id
+    assert await refused(registry, made.id) == "code_refused"
+    await registry.pair(made.code, "x")
+    assert registry.code_id is None
+    registry.new_code()
+    clock.advance(CODE_TTL_S)
+    assert registry.code_id is None
+
+
 async def test_a_failed_write_pairs_nothing_but_still_removes(
     registry: DeviceRegistry, path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -172,6 +203,7 @@ def test_without_a_path_pairing_is_off() -> None:
     [
         "",
         "[]",
+        "[" * 100_000,
         "{}",
         '{"version": 2, "devices": []}',
         '{"version": 1, "devices": [{"id": "a", "name": "b", "token_hash": ""}]}',

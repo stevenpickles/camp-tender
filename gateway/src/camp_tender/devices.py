@@ -19,9 +19,10 @@ import os
 import re
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import segno
 
@@ -57,6 +58,8 @@ class Device:
 
 @dataclass(frozen=True)
 class PairingCode:
+    id: str
+    """Tells screens which code still works. It is of no use for pairing."""
     code: str
     ttl_s: float
 
@@ -90,8 +93,11 @@ class DeviceRegistry:
         self._path = path
         self._clock = clock
         self._devices = [] if path is None else _load(path)
-        self._pending: tuple[str, float] | None = None
+        self._pending: tuple[PairingCode, float] | None = None
         self._changing = asyncio.Lock()
+        self._changes: set[asyncio.Task[Any]] = set()
+        if path is not None and not os.access(path.parent, os.W_OK):
+            logger.error("cannot write in %s, so pairing will fail", path.parent)
 
     @property
     def enabled(self) -> bool:
@@ -105,20 +111,30 @@ class DeviceRegistry:
         wanted = _hash(token)
         return next((d for d in self._devices if d.token_hash == wanted), None)
 
+    @property
+    def code_id(self) -> str | None:
+        """The code that would work now, if any."""
+        if self._pending is None or not self._clock() < self._pending[1]:
+            return None
+        return self._pending[0].id
+
     def new_code(self) -> PairingCode:
         self._check_room()
-        code = secrets.token_urlsafe(24)
-        self._pending = (_hash(code), self._clock() + CODE_TTL_S)
-        return PairingCode(code, CODE_TTL_S)
+        made = PairingCode(secrets.token_hex(8), secrets.token_urlsafe(24), CODE_TTL_S)
+        self._pending = (made, self._clock() + CODE_TTL_S)
+        return made
 
     async def pair(self, code: str, name: str) -> tuple[Device, str]:
         """Trade a code for a new device and its token, which is not kept anywhere."""
         pending = self._pending
-        if pending is None or not secrets.compare_digest(pending[0], _hash(code)):
+        if pending is None or not secrets.compare_digest(_hash(pending[0].code), _hash(code)):
             raise PairingError("code_refused", "the code is wrong, used or expired")
         self._pending = None  # before any await, so that it cannot be used twice
         if not self._clock() < pending[1]:
             raise PairingError("code_refused", "the code is wrong, used or expired")
+        return await self._finish(self._add(name))
+
+    async def _add(self, name: str) -> tuple[Device, str]:
         async with self._changing:
             self._check_room()
             token = secrets.token_hex(32)
@@ -137,9 +153,27 @@ class DeviceRegistry:
         device.revoked.set()
         self._pending = None  # it may be the one that asked for this code
         logger.info("removed device %s (%r)", device.id, device.name)
+        await self._finish(self._store())
+        return True
+
+    async def _store(self) -> None:
         async with self._changing:
             await self._save(self._devices)
-        return True
+
+    async def _finish[T](self, change: Coroutine[Any, Any, T]) -> T:
+        """Run to the end even if the request does not: a removal that was only half done would
+        come back with the next restart."""
+        task = asyncio.create_task(change)
+        self._changes.add(task)
+        task.add_done_callback(self._changes.discard)
+        return await asyncio.shield(task)
+
+    async def settle(self, timeout_s: float) -> None:
+        """Before the process ends: wait for changes that are still being stored."""
+        if self._changes:
+            _, unfinished = await asyncio.wait(self._changes, timeout=timeout_s)
+            if unfinished:
+                logger.error("a change to the paired devices may not have been stored")
 
     def _check_room(self) -> None:
         if not self.enabled:
@@ -203,7 +237,7 @@ def _load(path: Path) -> list[Device]:
             raise ValueError("bad entry")
     except FileNotFoundError:
         return []
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
         raise DeviceFileError(
             f"the device file {path} cannot be used ({type(exc).__name__}). "
             "Move it away to start with no paired devices"

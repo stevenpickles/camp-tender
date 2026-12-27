@@ -163,13 +163,14 @@ class Gateway:
                 skip=[f.logical_device_id for f in ha_fields] if self.ha else (),
             )
 
+        self.devices = DeviceRegistry(settings.devices_path)
         self.app = create_app(
             store=self.store,
             gatekeeper=self.gatekeeper,
             command_driver=self.can,
             token=settings.api_token.get_secret_value(),
             mock=self.mock,
-            devices=DeviceRegistry(settings.devices_path),
+            devices=self.devices,
         )
 
     def _make_inventory(self) -> NodeInventory:
@@ -236,6 +237,7 @@ class Gateway:
             server.should_exit = True
             await asyncio.wait({api}, timeout=STOP_TIMEOUT_S)
             await _cancel(api, housekeeping, stopping)
+            await self.devices.settle(STOP_TIMEOUT_S)
         if not stop.is_set():
             for task in (api, housekeeping):
                 if not task.cancelled():
