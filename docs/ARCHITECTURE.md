@@ -338,6 +338,8 @@ the token. **Phones and a wall tablet reach it over the coach's own Wi-Fi, by HT
   it. The authority's own key is thrown away. What stays on the Pi is an issuer limited to the Pi's name,
   the names under it, and no IP address, so that its key, if stolen, cannot pose as another site. Tests
   prove this with OpenSSL. No phone or tablet has been tested with a forged certificate.
+- The mock may be open on every network the Pi is on. For the real gateway, which networks see it is to be
+  decided on purpose, not copied from the mock.
 - Certificates are files that last 800 days, not ones renewed every few hours. The Pi has no
   battery-backed clock, so off-grid its time can be wrong, and short-lived ones could then fail.
 - Rejected: plain HTTP, because anyone on that Wi-Fi could read a token; and a public certificate, because

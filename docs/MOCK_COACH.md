@@ -73,8 +73,11 @@ because the proxy reads the file as that user:
 scripts/local_https.sh data/mock/https
 ```
 
-Then open the screen to the networks the Pi is on. Without `MOCK_HTTPS_BIND`, only the Pi itself can reach it. Do not
-give one address there: after a power cut Docker can start before the Pi has it, and the proxy then stays down.
+Then open the screen. Without `MOCK_HTTPS_BIND`, only the Pi itself can reach it. `0.0.0.0` opens it on every IPv4
+network the Pi is on: Ethernet, Wi-Fi, a VPN such as Tailscale, and any it joins later. Do not count on a firewall such as
+`ufw` to narrow that, because Docker's published ports can bypass it. Everyone there can load the sign-in page, but needs a
+code or the token to go further. One address in its place is narrower, but after a power cut Docker may start before the
+Pi has that address, and the proxy may then stay down.
 
 ```
 MOCK_HTTPS_BIND=0.0.0.0 docker compose -f mock_coach/docker-compose.https.yml up -d

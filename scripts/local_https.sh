@@ -37,7 +37,11 @@ for file in ca.crt issuer.pem server.pem; do
   if [[ -e $file && ! -f $file ]]; then fail "$folder/$file is not a file. Remove it and run this again"; fi
 done
 work=$(mktemp -d ./new.XXXXXX)
-trap 'rm -rf "$work"' EXIT
+# The authority's key is kept in memory where there is a place for it: a file deleted from an
+# SD card can sometimes be read back.
+memory=$work
+if [[ -d /dev/shm && -w /dev/shm ]]; then memory=$(mktemp -d /dev/shm/local_https.XXXXXX); fi
+trap 'rm -rf "$work" "$memory"' EXIT
 
 echo "the clock says $(date -u '+%Y-%m-%d %H:%M UTC'). If that is wrong, set it and run this again."
 
@@ -83,13 +87,13 @@ elif [[ -e ca.crt || -e issuer.pem ]]; then
     "new authority, which every device must then trust"
 else
   ssl req -x509 -new "${key[@]}" -days 3650 -config "$work/cnf" -extensions ca \
-    -keyout "$work/ca.key" -out "$work/ca.crt"
+    -keyout "$memory/ca.key" -out "$work/ca.crt"
   ssl req -new "${key[@]}" -config "$work/cnf" -subj "/CN=camp-tender issuer $name" \
     -keyout "$work/issuer.key" -out "$work/issuer.csr"
-  ssl x509 -req -in "$work/issuer.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -sha256 \
+  ssl x509 -req -in "$work/issuer.csr" -CA "$work/ca.crt" -CAkey "$memory/ca.key" -sha256 \
     -days 3650 -set_serial "0x$(openssl rand -hex 16)" -extfile "$work/cnf" -extensions issuer \
     -out "$work/issuer.crt"
-  rm "$work/ca.key"
+  rm "$memory/ca.key"
   cat "$work/issuer.crt" "$work/issuer.key" > "$work/issuer.pem"
   mv "$work/issuer.pem" issuer.pem
   mv "$work/ca.crt" ca.crt
