@@ -95,6 +95,8 @@ export class DevicePanel {
         this.code = null;
         this.note = 'The code was used, or replaced by a newer one.';
       }
+      const gone = before?.find((old) => !this.devices.some((d) => d.id === old.id));
+      if (gone) this.note = `${gone.name} is no longer on the list.`;
       if (added) this.note = `${added.name} was added.`;
     } else if (!this.code) this.note = problem(answer, 'The gateway did not list its devices.');
     this.changed();
@@ -135,13 +137,18 @@ export class DevicePanel {
     const answer = await this.#send('DELETE', `/api/v1/devices/${encodeURIComponent(id)}`, null);
     this.busy = false;
     if (!answer) return;
-    const cancelled = this.code ? ' The code was cancelled with it.' : '';
-    if (answer.status === 204 || answer.body?.reason === 'not_saved') this.code = null;
-    if (answer.status === 204 || answer.status === 404) this.note = `${name} was removed.${cancelled}`;
-    else if (answer.body?.reason === 'not_saved') {
+    const unsaved = answer.body?.reason === 'not_saved';
+    if (answer.status === 204 || answer.status === 404 || unsaved) {
+      this.note = `${name} was removed.${this.code ? ' The code was cancelled with it.' : ''}`;
+      this.code = null;
+      this.devices = this.devices?.filter((d) => d.id !== id) ?? null;
+    }
+    if (unsaved) {
       this.note = `${name} is shut out now, but could come back when the gateway restarts: `
         + 'it could not store the change.';
-    } else this.note = problem(answer, `${name} was not removed.`);
+    } else if (answer.status !== 204 && answer.status !== 404) {
+      this.note = problem(answer, `${name} was not removed.`);
+    }
     this.changed();
     await this.refresh();
   }

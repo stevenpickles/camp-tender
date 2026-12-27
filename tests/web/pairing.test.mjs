@@ -117,6 +117,11 @@ test('an open panel notices what other screens do', async () => {
   it.panel.tick();
   await settle();
   assert.equal(it.panel.note, 'iPhone was added.');
+  it.devices = [WALL];
+  it.now = 10000;
+  it.panel.tick();
+  await settle();
+  assert.equal(it.panel.note, 'iPhone is no longer on the list.');
 });
 
 test('removing takes two steps and names the device', async () => {
@@ -126,6 +131,10 @@ test('removing takes two steps and names the device', async () => {
   await it.panel.remove('p');
   assert.ok(!it.sent.some(([method]) => method === 'DELETE'));
   it.panel.askToRemove('p');
+  it.answers.set('DELETE /api/v1/devices/p', () => {
+    it.devices = [WALL];
+    return { status: 204, body: null };
+  });
   await it.panel.remove('p');
   assert.deepEqual(it.sent.filter(([method]) => method === 'DELETE').map(([, path]) => path),
     ['/api/v1/devices/p']);
