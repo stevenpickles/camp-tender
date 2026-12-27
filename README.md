@@ -35,7 +35,8 @@ encoder is deliberately unimplemented, so this version cannot operate equipment.
 The gateway serves it at `/`, on `127.0.0.1:8099` by default. It asks once for the
 API token. To see it from another computer, use a tunnel:
 `ssh -L 8099:127.0.0.1:8099 <user>@<pi>`, then open <http://localhost:8099>. The
-API is plain HTTP, so phones reach it through Tailscale, which adds HTTPS
+API is plain HTTP, so phones and tablets reach it through an HTTPS proxy on the
+local network, which so far only the [mock coach](docs/MOCK_COACH.md) has
 ([ADR-5](docs/ARCHITECTURE.md#adr-5-one-web-ui)).
 
 ## Develop

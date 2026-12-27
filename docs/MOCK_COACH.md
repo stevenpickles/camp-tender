@@ -62,20 +62,43 @@ battery and tanks, and the energy meter jumps: forward, or back if you chose a s
 With the tunnel above running, open <http://localhost:18099>. It asks for the token in `data/mock/api_token`. Every page
 from the mock says "Mock data" at the top.
 
-## Open it on a phone
+## Open it on a phone or tablet
 
-With the Pi and the phone on one Tailscale network, publish the mock there once. HTTPS certificates must be on for that
-network, and they put the Pi's name in a public log.
-
-```
-sudo tailscale serve --bg --https=443 http://127.0.0.1:18099
-```
-
-Then show a QR code for the first device, and scan it with the phone's camera:
+This works over the local network, without the internet. On the Pi, in the repository's folder, make the certificates
+once. The name is the Pi's own, `<hostname>.local`:
 
 ```
-docker compose -f mock_coach/docker-compose.yml exec gateway camp-tenderctl pair https://<pi>.<tailnet>.ts.net
+scripts/local_https.sh data/mock/https
 ```
+
+Then open the screen to the local network, giving the Pi's address on it. Without `MOCK_HTTPS_BIND`, only the Pi itself
+can reach it. The router should always give the Pi this same address: if it changes, the proxy cannot start.
+
+```
+MOCK_HTTPS_BIND=<address> docker compose -f mock_coach/docker-compose.https.yml up -d
+```
+
+Each device must trust the Pi's certificate authority once. Copy `data/mock/https/ca.crt`, never `ca.key`, by a way you
+trust: AirDrop, a cable, or a file share of your own. Do not download it over plain HTTP, where it could be swapped.
+
+- **iPhone or iPad:** open the file, then install it under Settings, General, VPN & Device Management. Then turn it on
+  under Settings, General, About, Certificate Trust Settings. Both steps are needed.
+- **Android:** Settings, search for "CA certificate", and install the file. Chrome then accepts it. Not tried yet.
+
+Show a QR code for the first device, and scan it with its camera:
+
+```
+docker compose -f mock_coach/docker-compose.yml exec gateway camp-tenderctl pair https://<hostname>.local:8443
+```
+
+The certificate lasts 800 days. To renew it, run the script again, then restart the proxy. Devices need nothing.
+
+```
+docker compose -f mock_coach/docker-compose.https.yml restart
+```
+
+To close it again, use `down` in place of `restart`. Start the mock first and stop it last, because the proxy uses its
+network.
 
 More devices can be added from the phone itself, under **Devices** at the bottom. A device can be removed there too.
 

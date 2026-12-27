@@ -27,6 +27,8 @@ Notable changes to camp-tender. The format follows
   the gateway offers them. Pretend data from the mock coach says so on screen.
   The API still listens on the Pi only. `CAMP_TENDER_NOT_FITTED` lists what the
   coach does not have; anything else that is missing warns.
+- The mock coach's screen can be opened to phones and tablets on the local network
+  over HTTPS, without the internet. `scripts/local_https.sh` makes the certificates.
 - Devices can be paired by scanning a QR code instead of typing the API token, and
   removed one by one. The first code comes from `camp-tenderctl pair`. Each paired
   device has full control. Off unless `CAMP_TENDER_DEVICES_PATH` is set, which
