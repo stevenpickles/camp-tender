@@ -170,7 +170,20 @@ test('no answer is a message, and never an empty list', async () => {
   it.answers.set('GET /api/v1/devices', () => { throw new Error('offline'); });
   await it.panel.toggle();
   assert.equal(it.panel.devices, null);
-  assert.match(it.panel.note, /did not answer/);
+  assert.match(it.panel.trouble, /did not answer/);
+});
+
+test('a missed list is mentioned until the next good one, and hides no other message', async () => {
+  const it = rig();
+  await it.panel.toggle();
+  it.panel.note = 'could come back';
+  it.answers.set('GET /api/v1/devices', () => { throw new Error('offline'); });
+  await it.panel.refresh();
+  assert.match(it.panel.trouble, /did not answer/);
+  it.answers.clear();
+  await it.panel.refresh();
+  assert.equal(it.panel.trouble, '');
+  assert.equal(it.panel.note, 'could come back');
 });
 
 test('a refused token signs out, and nothing changes after the session has ended', async () => {

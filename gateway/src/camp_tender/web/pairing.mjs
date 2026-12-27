@@ -40,7 +40,8 @@ export class DevicePanel {
     this.open = false;
     this.devices = null; // null until the gateway has listed them
     this.code = null; // {id, rows, expires}
-    this.note = '';
+    this.note = ''; // what happened, until something else does
+    this.trouble = ''; // why the list may be out of date, until it is not
     this.confirming = null;
     this.busy = false;
     this.stopped = false;
@@ -94,12 +95,13 @@ export class DevicePanel {
       // Only if the question was asked after this code was made.
       if (code && code === this.code && answer.body.code_id !== code.id) {
         this.code = null;
-        this.note = 'The code was used, or replaced by a newer one.';
+        this.note = 'The code was used, cancelled or replaced by a newer one.';
       }
       const gone = before?.find((old) => !this.devices.some((d) => d.id === old.id));
       if (gone) this.note = `${gone.name} is no longer on the list.`;
       if (added) this.note = `${added.name} was added.`;
-    } else if (!this.code) this.note = problem(answer, 'The gateway did not list its devices.');
+      this.trouble = '';
+    } else this.trouble = problem(answer, 'The gateway did not list its devices.');
     this.changed();
   }
 

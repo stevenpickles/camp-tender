@@ -58,7 +58,7 @@ export function devicesPanel(panel, hostname) {
   const { devices } = panel;
   return [
     h('h2', { tabindex: '-1' }, 'Devices'),
-    h('p.said', { role: 'status' }, panel.note),
+    h('p.said', { role: 'status' }, [panel.note, panel.trouble].filter(Boolean).join(' ')),
     devices && h('ul', { 'data-key': 'list' }, devices.map((device) => row(device, panel))),
     devices?.length === 0 && h('p.hint', { 'data-key': 'none' },
       'No paired devices. This screen uses the API token itself.'),

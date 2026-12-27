@@ -165,8 +165,13 @@ class DeviceRegistry:
         come back with the next restart."""
         task = asyncio.create_task(change)
         self._changes.add(task)
-        task.add_done_callback(self._changes.discard)
+        task.add_done_callback(self._finished)
         return await asyncio.shield(task)
+
+    def _finished(self, task: asyncio.Task[Any]) -> None:
+        self._changes.discard(task)
+        if not task.cancelled():
+            task.exception()  # seen: _save has logged it, and the request may be gone
 
     async def settle(self, timeout_s: float) -> None:
         """Before the process ends: wait for changes that are still being stored."""

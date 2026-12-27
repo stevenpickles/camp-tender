@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import os
 import stat
@@ -145,6 +146,25 @@ async def test_a_change_is_stored_although_its_request_was_cancelled(
     stored = DeviceRegistry(path)
     assert stored.identify(phone_token) is None
     assert [d.name for d in stored.devices] == [d.name for d in registry.devices] == ["Wall"]
+
+
+async def test_a_failed_write_after_its_request_ended_is_not_an_unseen_error(
+    registry: DeviceRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unseen: list[object] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _, context: unseen.append(context))
+
+    def full(*_: object) -> None:
+        raise OSError("no space left")
+
+    monkeypatch.setattr(module, "_write", full)
+    pairing = asyncio.create_task(registry.pair(registry.new_code().code, "Phone"))
+    await asyncio.sleep(0)
+    pairing.cancel()
+    await asyncio.gather(pairing, return_exceptions=True)
+    await registry.settle(5)
+    gc.collect()
+    assert unseen == []
 
 
 async def test_the_code_that_works_is_named_until_it_does_not(

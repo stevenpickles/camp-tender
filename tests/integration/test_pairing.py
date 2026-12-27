@@ -203,7 +203,9 @@ async def test_codes_and_tokens_are_never_logged(
     caplog.set_level(logging.DEBUG, logger="camp_tender")
     code = await code_from(owner)
     token = (await anyone.post(PAIR_PATH, json={"code": code, "name": "Phone"})).json()["token"]
-    await anyone.post(PAIR_PATH, json={"code": code, "name": "Phone"})
+    for _ in range(3):
+        await anyone.post(PAIR_PATH, json={"code": code, "name": "Phone"})
+    assert caplog.text.count("refused to pair") == 1, "strangers must not fill the log"
     assert "paired device" in caplog.text, "proves nothing"
     assert code not in caplog.text
     assert token not in caplog.text

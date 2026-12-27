@@ -73,6 +73,9 @@ WS_TRY_LATER = 1013
 WS_UNAUTHORIZED = 4401
 WS_AUTH_TIMEOUT = 4408
 
+REFUSAL_LOG_S = 10.0
+"""Anybody may try to pair, so refusals are logged no more often than this."""
+
 PAIR_PATH = "/api/v1/pair"
 """Open without a token: a new device has none yet. It needs a pairing code instead."""
 
@@ -419,8 +422,11 @@ def create_app(
         }
         return JSONResponse(answer, status_code=201, headers=_NO_STORE)
 
+    refusal_logged = -REFUSAL_LOG_S + clock()
+
     @app.post(PAIR_PATH)
     async def pair(wanted: _PairRequest) -> JSONResponse:
+        nonlocal refusal_logged
         name = " ".join(wanted.name.split())
         if not 1 <= len(name) <= MAX_NAME or not name.isprintable():
             # Checked first, so that a bad name does not use up the code.
@@ -428,7 +434,9 @@ def create_app(
         try:
             device, device_token = await registry.pair(wanted.code, name)
         except PairingError as exc:
-            logger.warning("refused to pair a device: %s", exc.reason)
+            if clock() - refusal_logged >= REFUSAL_LOG_S:
+                refusal_logged = clock()
+                logger.warning("refused to pair a device: %s", exc.reason)
             return _not_paired(exc)
         answer = {"token": device_token, "name": device.name}
         return JSONResponse(answer, status_code=201, headers=_NO_STORE)
