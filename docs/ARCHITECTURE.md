@@ -313,7 +313,8 @@ anything is wrong, then exceptions, six main figures, and a list of every readin
     for example a view-only choice for guests.
   - Removing a device closes its connection and cancels the waiting code. A command that the gateway had
     already accepted is not taken back. Devices that the removed one had added stay, so check the list.
-  - It is off unless `CAMP_TENDER_DEVICES_PATH` is set. So far only the mock coach sets it.
+  - Signing out, or pairing the same browser again, takes its old entry off the list.
+  - It is off, and its open path closed, unless `CAMP_TENDER_DEVICES_PATH` is set. So far only the mock coach sets it.
 - **Exceptions.** One dead source is one exception, not one for each of its readings. Warning levels
   are in `web/limits.mjs`. They are design choices, not facts about this coach.
 - **What the coach does not have** is listed by the owner in `CAMP_TENDER_NOT_FITTED`. The gateway then

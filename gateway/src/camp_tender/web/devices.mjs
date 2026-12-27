@@ -28,7 +28,7 @@ function row(device, panel) {
   return h('li', { 'data-key': device.id },
     h('span', {}, h('b', {}, device.name), about && h('small', {}, ` ${about}`)),
     asking
-      ? h('span.choice', {}, button('keep', 'Keep', id),
+      ? h('span.choice', { role: 'group', 'aria-label': `Remove ${device.name}?` }, button('keep', 'Keep', id),
         button('remove', device.current ? 'Remove and sign out' : 'Yes, remove', id))
       : button('ask', 'Remove', { ...id, 'aria-label': `Remove ${device.name}` }));
 }
@@ -42,7 +42,7 @@ function adding(panel, hostname) {
     return h('p', { 'data-key': 'add' },
       button('add', 'Add a device', { 'aria-disabled': panel.busy ? 'true' : null }));
   }
-  return h('div.code', { 'data-key': 'code' },
+  return h('div.code', { 'data-key': 'code', tabindex: '-1', role: 'group', 'aria-label': 'Pairing code' },
     qr(panel.code.rows),
     h('div', {},
       h('p', {}, 'Scan this with the new device\'s camera and open the link. The device must be '

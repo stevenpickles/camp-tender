@@ -147,7 +147,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:v
 .devices{padding:14px 16px 18px;border-top:2px solid var(--ink)}
 .devices>*{max-width:760px}
 .devices h2{font-size:20px;font-weight:750}
-.devices h2:focus{outline:none}
+.devices h2:focus,.code:focus{outline:none}
 .devices ul{list-style:none;padding:0;margin-bottom:12px}
 .devices li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;min-height:54px;border-bottom:1px solid var(--line)}
 .devices small,.devices .hint{font-size:13.5px;color:var(--ink2)}

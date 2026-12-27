@@ -7,16 +7,16 @@ import {
 
 const PHONE = { id: 'p', name: 'iPhone', connected: false, current: false };
 const WALL = { id: 'w', name: 'Wall', connected: true, current: true };
-const CODE = { url: 'https://c/#pair=x', qr: ['101'], expires_in_ms: 120000 };
+const CODE = { url: 'https://c/#pair=x', qr: ['101'], code_id: 'c1', expires_in_ms: 120000 };
 
 function rig() {
-  const it = { now: 0, sent: [], devices: [WALL], out: 0, answers: new Map() };
+  const it = { now: 0, sent: [], devices: [WALL], code: 'c1', out: 0, answers: new Map() };
   it.panel = new DevicePanel({
     ask: async (method, path, body) => {
       it.sent.push([method, path, body]);
       const set = it.answers.get(`${method} ${path}`);
       if (set) return set();
-      if (method === 'GET') return { status: 200, body: { devices: it.devices } };
+      if (method === 'GET') return { status: 200, body: { devices: it.devices, code_id: it.code } };
       if (method === 'POST') return { status: 201, body: CODE };
       return { status: 204, body: null };
     },
@@ -63,6 +63,7 @@ test('a new device takes the code off the screen and is named', async () => {
   await it.panel.makeCode();
   assert.equal(it.panel.secondsLeft(), 120);
   it.devices = [WALL, PHONE];
+  it.code = null;
   it.now = 2000;
   it.panel.tick();
   await settle();
@@ -81,6 +82,41 @@ test('an expired code leaves the screen', async () => {
   it.panel.tick();
   assert.equal(it.panel.code, null);
   assert.match(it.panel.note, /expired/);
+});
+
+test('a code that no longer works leaves the screen, but an old answer does not remove it', async () => {
+  const it = rig();
+  await it.panel.toggle();
+  it.code = null;
+  const early = it.panel.refresh(); // asked before the code was made
+  await it.panel.makeCode();
+  await early;
+  assert.ok(it.panel.code);
+  it.code = 'c2'; // another screen made a newer one
+  await it.panel.refresh();
+  assert.equal(it.panel.code, null);
+  assert.match(it.panel.note, /newer/);
+});
+
+test('a removal takes the code with it, on the screen too', async () => {
+  const it = rig();
+  it.devices = [WALL, PHONE];
+  await it.panel.toggle();
+  await it.panel.makeCode();
+  it.panel.askToRemove('p');
+  await it.panel.remove('p');
+  assert.equal(it.panel.code, null);
+  assert.match(it.panel.note, /iPhone was removed. The code was cancelled/);
+});
+
+test('an open panel notices what other screens do', async () => {
+  const it = rig();
+  await it.panel.toggle();
+  it.devices = [WALL, PHONE];
+  it.now = 5000;
+  it.panel.tick();
+  await settle();
+  assert.equal(it.panel.note, 'iPhone was added.');
 });
 
 test('removing takes two steps and names the device', async () => {

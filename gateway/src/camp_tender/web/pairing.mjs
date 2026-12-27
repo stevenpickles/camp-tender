@@ -1,6 +1,7 @@
 /* Adding and removing devices: what the panel knows and does. devices.mjs draws it. */
 
-const REFRESH_MS = 2000;
+const REFRESH_MS = 2000; // while a code is shown
+const IDLE_REFRESH_MS = 5000;
 
 /** The code in ``#pair=...``, or null. */
 export function pairingCode(hash) {
@@ -38,7 +39,7 @@ export class DevicePanel {
     Object.assign(this, { ask, clock, origin, changed, unauthorized });
     this.open = false;
     this.devices = null; // null until the gateway has listed them
-    this.code = null; // {url, rows, expires}
+    this.code = null; // {id, rows, expires}
     this.note = '';
     this.confirming = null;
     this.busy = false;
@@ -67,7 +68,7 @@ export class DevicePanel {
     return this.code ? Math.max(0, Math.ceil((this.code.expires - this.clock()) / 1000)) : 0;
   }
 
-  /** Every second. While a code is shown, it watches for the new device to appear. */
+  /** Every second. Other screens can add, remove and make codes too, so it keeps looking. */
   tick() {
     if (!this.open) return;
     if (this.code && this.secondsLeft() === 0) {
@@ -75,24 +76,26 @@ export class DevicePanel {
       this.note = 'The code has expired. Make a new one if you still need it.';
       this.changed();
     }
-    if (this.code && this.clock() - this.asked >= REFRESH_MS) this.refresh();
+    if (this.clock() - this.asked >= (this.code ? REFRESH_MS : IDLE_REFRESH_MS)) this.refresh();
   }
 
   async refresh() {
     if (this.loading) return;
     this.loading = true;
     this.asked = this.clock();
-    const before = this.devices;
+    const { devices: before, code } = this;
     const answer = await this.#send('GET', '/api/v1/devices', null);
     this.loading = false;
     if (!answer) return;
     if (answer.status === 200 && Array.isArray(answer.body?.devices)) {
       this.devices = answer.body.devices;
       const added = before && this.devices.find((d) => !before.some((old) => old.id === d.id));
-      if (this.code && added) {
+      // Only if the question was asked after this code was made.
+      if (code && code === this.code && answer.body.code_id !== code.id) {
         this.code = null;
-        this.note = `${added.name} was added.`;
+        this.note = 'The code was used, or replaced by a newer one.';
       }
+      if (added) this.note = `${added.name} was added.`;
     } else if (!this.code) this.note = problem(answer, 'The gateway did not list its devices.');
     this.changed();
   }
@@ -106,8 +109,8 @@ export class DevicePanel {
     this.busy = false;
     if (!answer) return;
     const { status, body } = answer;
-    if (status === 201 && Array.isArray(body?.qr) && typeof body.url === 'string') {
-      this.code = { url: body.url, rows: body.qr, expires: this.clock() + body.expires_in_ms };
+    if (status === 201 && Array.isArray(body?.qr) && body.code_id) {
+      this.code = { id: body.code_id, rows: body.qr, expires: this.clock() + body.expires_in_ms };
     } else this.note = problem(answer, 'The gateway made no code.');
     this.changed();
   }
@@ -132,7 +135,9 @@ export class DevicePanel {
     const answer = await this.#send('DELETE', `/api/v1/devices/${encodeURIComponent(id)}`, null);
     this.busy = false;
     if (!answer) return;
-    if (answer.status === 204 || answer.status === 404) this.note = `${name} was removed.`;
+    const cancelled = this.code ? ' The code was cancelled with it.' : '';
+    if (answer.status === 204 || answer.body?.reason === 'not_saved') this.code = null;
+    if (answer.status === 204 || answer.status === 404) this.note = `${name} was removed.${cancelled}`;
     else if (answer.body?.reason === 'not_saved') {
       this.note = `${name} is shut out now, but could come back when the gateway restarts: `
         + 'it could not store the change.';

@@ -89,6 +89,15 @@ function signOut(message = '') {
 const rejected = () => signOut('The gateway does not accept this token, or this device was removed. '
   + 'Enter the API token, or scan a new code from a device that is signed in.');
 
+/** This browser gives up ``token``. If it was a paired device's, take that off the list too. */
+async function forgetDevice(token) {
+  try {
+    const { body } = await ask(token, 'GET', '/api/v1/devices', null);
+    const own = body?.devices?.find((entry) => entry.current);
+    if (own) await ask(token, 'DELETE', `/api/v1/devices/${own.id}`, null);
+  } catch { /* it stays on the list, where anybody can remove it */ }
+}
+
 /* ---- pairing: this page was opened from a QR code ---- */
 
 function showPairing(code) {
@@ -100,21 +109,30 @@ function showPairing(code) {
     event.preventDefault();
     if ($('pair-submit').disabled) return;
     $('pair-submit').disabled = true;
+    $('pair-cancel').disabled = true; // a device may be on its way
     $('pair-error').textContent = '';
     let problem;
     try {
       const answer = await ask(null, 'POST', '/api/v1/pair', { code, name: $('pair-name').value });
       problem = pairingProblem(answer);
-      if (problem === null && !$('pair').hidden) {
+      if (problem === null) {
+        const old = tokens.load();
+        const stored = tokens.save(answer.body.token, true);
+        if (old) forgetDevice(old);
         $('pair').hidden = true;
-        tokens.save(answer.body.token, true);
         signIn(answer.body.token);
+        if (!stored) {
+          session.panel.toggle();
+          session.panel.note = 'This browser did not keep the sign-in. It will be gone after a '
+            + 'reload: use a window that is not private, then remove this entry.';
+        }
       }
     } catch {
       problem = 'The gateway did not answer. Try again. If the code is then refused, make a new one.';
     }
     $('pair-error').textContent = problem ?? '';
     $('pair-submit').disabled = false;
+    $('pair-cancel').disabled = false;
   });
 }
 
@@ -215,7 +233,12 @@ function render() {
   const now = clock();
   try {
     paint($('screen'), screen(feed, now, commands));
+    const inPanel = $('devices').contains(document.activeElement);
     paint($('devices'), devicesPanel(panel, location.hostname));
+    // The button that had the focus may be gone. Do not send the user back to the top.
+    if (inPanel && !$('devices').contains(document.activeElement)) {
+      $('devices').querySelector('h2')?.focus({ preventScroll: true });
+    }
     $('show-devices').setAttribute('aria-expanded', String(panel.open));
     const found = issues(feed, now);
     document.title = `${verdict(feed, now, found).title} - camp-tender`;
@@ -272,7 +295,9 @@ $('signin-form').addEventListener('submit', (event) => {
 
 $('signout').addEventListener('click', () => {
   keep(SEEN, null);
+  const token = tokens.load();
   signOut();
+  if (token) forgetDevice(token);
 });
 
 $('screen').addEventListener('click', (event) => {
@@ -299,7 +324,9 @@ $('devices').addEventListener('click', (event) => {
     add: async () => {
       await panel.makeCode();
       render();
-      $('devices').querySelector('.code')?.scrollIntoView({ block: 'nearest' });
+      const shown = $('devices').querySelector('.code');
+      shown?.scrollIntoView({ block: 'nearest' });
+      shown?.focus({ preventScroll: true });
     },
     cancel: () => panel.cancelCode(),
     ask: () => panel.askToRemove(id),
@@ -307,6 +334,12 @@ $('devices').addEventListener('click', (event) => {
     remove: () => panel.remove(id),
   })[button.dataset.panel]();
   render();
+  // To the button that takes the place of this one. "Keep" is the safe one of the two.
+  const next = { ask: 'keep', keep: 'ask', cancel: 'add' }[button.dataset.panel];
+  if (next) {
+    [...$('devices').querySelectorAll(`[data-panel="${next}"]`)]
+      .find((other) => other.dataset.id === id)?.focus({ preventScroll: true });
+  }
 });
 
 $('pair-cancel').addEventListener('click', start);
@@ -333,7 +366,7 @@ window.addEventListener('pageshow', (event) => {
 applyTheme();
 setInterval(everySecond, 1000);
 const code = pairingCode(location.hash);
-// Out of the address bar and the history at once: it is a key until it is used.
+// Out of the address bar and this tab's history at once: it is a key until it is used.
 if (location.hash) history.replaceState(null, '', location.pathname);
 if (code) showPairing(code);
 else start();
