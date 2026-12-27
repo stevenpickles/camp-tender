@@ -17,12 +17,21 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from camp_tender.config import validate_token
+from camp_tender.devices import (
+    MAX_NAME,
+    Device,
+    DeviceRegistry,
+    PairingError,
+    pairing_url,
+    qr_rows,
+)
 from camp_tender.drivers.base import CommandDriver
 from camp_tender.gatekeeper import Gatekeeper
 from camp_tender.models import (
@@ -64,6 +73,9 @@ WS_TRY_LATER = 1013
 WS_UNAUTHORIZED = 4401
 WS_AUTH_TIMEOUT = 4408
 
+PAIR_PATH = "/api/v1/pair"
+"""Open without a token: a new device has none yet. It needs a pairing code instead."""
+
 _NO_STORE = {"Cache-Control": "no-store"}
 _FORBIDDEN = frozenset(
     {
@@ -86,24 +98,43 @@ class _NotSentError(Exception):
         self.reason = reason
 
 
+class _Body(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+
+class _CodeRequest(_Body):
+    origin: str = Field(max_length=300)
+
+
+class _PairRequest(_Body):
+    code: str = Field(min_length=1, max_length=100)
+    name: str = Field(max_length=200)
+
+
 class _Auth:
-    def __init__(self, token: str) -> None:
+    """Tells who a token belongs to: a paired device, or the holder of the API token."""
+
+    def __init__(self, token: str, devices: DeviceRegistry) -> None:
         self._token = validate_token(token).encode()
+        self._devices = devices
+        self._owner = Device(id="", name="API token", token_hash="")  # never revoked
 
-    def matches(self, candidate: object) -> bool:
-        return isinstance(candidate, str) and secrets.compare_digest(
-            candidate.encode("utf-8", "surrogatepass"), self._token
-        )
+    def caller(self, candidate: object) -> Device | None:
+        if not isinstance(candidate, str):
+            return None
+        if secrets.compare_digest(candidate.encode("utf-8", "surrogatepass"), self._token):
+            return self._owner
+        return self._devices.identify(candidate)
 
-    def header_matches(self, header: str) -> bool:
+    def header_caller(self, header: str) -> Device | None:
         scheme, _, credentials = header.partition(" ")
-        return scheme.lower() == "bearer" and self.matches(credentials.strip())
+        return self.caller(credentials.strip()) if scheme.lower() == "bearer" else None
 
 
 class _RequireBearer:
     """Guards every HTTP path, unknown ones included, so a new route starts closed.
 
-    The exceptions are /healthz and the web UI's own files, each by its exact path.
+    The exceptions are /healthz, the web UI's own files and PAIR_PATH, each by its exact path.
     WebSockets authenticate in their own handler, because browsers cannot set headers there.
     """
 
@@ -115,15 +146,19 @@ class _RequireBearer:
         if scope["type"] == "http" and not (
             scope["path"] == "/healthz" or is_open(scope["method"], scope["path"])
         ):
-            refusal = self._refusal(Headers(scope=scope))
+            refusal = self._refusal(scope)
             if refusal is not None:
                 await refusal(scope, receive, send)
                 return
         await self._app(scope, receive, send)
 
-    def _refusal(self, headers: Headers) -> JSONResponse | None:
-        if not self._auth.header_matches(headers.get("authorization", "")):
-            return _error(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    def _refusal(self, scope: Scope) -> JSONResponse | None:
+        headers = Headers(scope=scope)
+        if (scope["method"], scope["path"]) != ("POST", PAIR_PATH):
+            caller = self._auth.header_caller(headers.get("authorization", ""))
+            if caller is None:
+                return _unauthorized()
+            scope.setdefault("state", {})["caller"] = caller
         if "transfer-encoding" in headers:
             return _error(411, "length_required")
         length = headers.get("content-length", "0")
@@ -140,6 +175,23 @@ def _error(
         status_code=status,
         headers={**_NO_STORE, **(headers or {})},
     )
+
+
+def _unauthorized() -> JSONResponse:
+    return _error(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+
+
+_PAIRING_STATUS = {
+    "bad_origin": 422,
+    "code_refused": 403,
+    "too_many_devices": 409,
+    "pairing_off": 503,
+    "not_saved": 500,
+}
+
+
+def _not_paired(exc: PairingError) -> JSONResponse:
+    return _error(_PAIRING_STATUS[exc.reason], exc.reason, exc.detail)
 
 
 def _denied(exc: CommandDenied) -> JSONResponse:
@@ -177,11 +229,13 @@ def create_app(
     command_driver: CommandDriver | None,
     token: str,
     mock: bool = False,
+    devices: DeviceRegistry | None = None,
     clock: Callable[[], float] = time.monotonic,
     heartbeat_s: float = HEARTBEAT_S,
     auth_timeout_s: float = AUTH_TIMEOUT_S,
 ) -> FastAPI:
-    auth = _Auth(token)
+    registry = devices if devices is not None else DeviceRegistry()
+    auth = _Auth(token, registry)
     app = FastAPI(title="camp-tender", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(_RequireBearer, auth=auth)
     add_routes(app)
@@ -226,6 +280,9 @@ def create_app(
     async def commands(command: CommandRequest, request: Request) -> JSONResponse:
         if command_driver is None or not command_driver.can_transmit:
             return _error(503, "no_transmitter", "no driver can transmit; nothing was queued")
+        if request.state.caller.revoked.is_set():
+            # Removed while its request was still arriving.
+            return _unauthorized()
         started = clock()
         try:
             await _execute(command, request, command_driver)
@@ -325,6 +382,57 @@ def create_app(
         elif isinstance(error, CommandDenied):
             raise ended from error
 
+    @app.get("/api/v1/devices")
+    async def list_devices(request: Request) -> JSONResponse:
+        if not registry.enabled:
+            return _not_paired(PairingError("pairing_off", "pairing is not set up here"))
+        shown = [
+            {
+                "id": device.id,
+                "name": device.name,
+                "connected": device.connections > 0,
+                "current": device is request.state.caller,
+            }
+            for device in registry.devices
+        ]
+        return JSONResponse({"devices": shown}, headers=_NO_STORE)
+
+    @app.post("/api/v1/pairing-codes")
+    async def pairing_codes(wanted: _CodeRequest, request: Request) -> JSONResponse:
+        if request.state.caller.revoked.is_set():
+            return _unauthorized()
+        try:
+            pairing_url(wanted.origin, "")  # a bad address must not cancel the last code
+            made = registry.new_code()
+        except PairingError as exc:
+            return _not_paired(exc)
+        url = pairing_url(wanted.origin, made.code)
+        answer = {"url": url, "qr": qr_rows(url), "expires_in_ms": round(made.ttl_s * 1000)}
+        return JSONResponse(answer, status_code=201, headers=_NO_STORE)
+
+    @app.post(PAIR_PATH)
+    async def pair(wanted: _PairRequest) -> JSONResponse:
+        name = " ".join(wanted.name.split())
+        if not 1 <= len(name) <= MAX_NAME or not name.isprintable():
+            # Checked first, so that a bad name does not use up the code.
+            return _error(422, "bad_name", f"a name has 1 to {MAX_NAME} ordinary characters")
+        try:
+            device, device_token = await registry.pair(wanted.code, name)
+        except PairingError as exc:
+            return _not_paired(exc)
+        answer = {"token": device_token, "name": device.name}
+        return JSONResponse(answer, status_code=201, headers=_NO_STORE)
+
+    @app.delete("/api/v1/devices/{device_id}")
+    async def remove_device(device_id: str) -> Response:
+        try:
+            found = await registry.remove(device_id)
+        except PairingError as exc:
+            return _not_paired(exc)
+        if not found:
+            return _error(404, "no_such_device")
+        return Response(status_code=204, headers=_NO_STORE)
+
     clients = 0
     unauthenticated = 0
 
@@ -332,7 +440,8 @@ def create_app(
     async def ws(websocket: WebSocket) -> None:
         nonlocal clients, unauthenticated
         header = websocket.headers.get("authorization")
-        if header is not None and not auth.header_matches(header):
+        caller = None if header is None else auth.header_caller(header)
+        if header is not None and caller is None:
             await websocket.close(WS_UNAUTHORIZED)
             return
         if header is None:
@@ -341,63 +450,66 @@ def create_app(
                 return
             unauthenticated += 1
             try:
-                if not await _authenticate(websocket):
-                    return
+                caller = await _authenticate(websocket)
             finally:
                 unauthenticated -= 1
+        if caller is None:
+            return
         if clients >= MAX_WS_CLIENTS:
             await websocket.close(WS_TRY_LATER)
             return
         clients += 1
+        caller.connections += 1
         try:
             if header is not None:
                 await websocket.accept()
-            await _serve(websocket)
+            await _serve(websocket, caller)
         finally:
             clients -= 1
+            caller.connections -= 1
 
-    async def _authenticate(websocket: WebSocket) -> bool:
+    async def _authenticate(websocket: WebSocket) -> Device | None:
         await websocket.accept()
         try:
             async with asyncio.timeout(auth_timeout_s):
                 first = await websocket.receive()
         except TimeoutError:
             await _close(websocket, WS_AUTH_TIMEOUT)
-            return False
+            return None
         text = first.get("text") or ""
         if len(text) > MAX_MESSAGE_BYTES:
             await _close(websocket, WS_TOO_BIG)
-            return False
+            return None
         try:
             message = json.loads(text)
         except (ValueError, RecursionError):
             message = None
-        if (
-            isinstance(message, dict)
-            and message.get("type") == "auth"
-            and auth.matches(message.get("token"))
-        ):
-            return True
-        await _close(websocket, WS_UNAUTHORIZED)
-        return False
+        caller = None
+        if isinstance(message, dict) and message.get("type") == "auth":
+            caller = auth.caller(message.get("token"))
+        if caller is None:
+            await _close(websocket, WS_UNAUTHORIZED)
+        return caller
 
-    async def _serve(websocket: WebSocket) -> None:
+    async def _serve(websocket: WebSocket, caller: Device) -> None:
         # This socket only sends, so any incoming message ends it, a disconnect included.
         receiver = asyncio.ensure_future(websocket.receive())
         sender = asyncio.create_task(_send_state(websocket))
+        removed = asyncio.create_task(caller.revoked.wait())
         try:
-            await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait({sender, receiver, removed}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             sender.cancel()
             receiver.cancel()
-            results = await asyncio.gather(sender, receiver, return_exceptions=True)
+            removed.cancel()
+            results = await asyncio.gather(sender, receiver, removed, return_exceptions=True)
         for result in results:
             # TimeoutError is an OSError: a client that stopped reading.
             if isinstance(result, Exception) and not isinstance(
                 result, WebSocketDisconnect | OSError
             ):
                 logger.error("websocket failed", exc_info=result)
-        await _close(websocket, WS_POLICY)
+        await _close(websocket, WS_UNAUTHORIZED if caller.revoked.is_set() else WS_POLICY)
 
     async def _send(websocket: WebSocket, kind: str, body: dict[str, Any]) -> None:
         async with asyncio.timeout(SEND_TIMEOUT_S):

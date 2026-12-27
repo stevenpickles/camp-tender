@@ -104,17 +104,22 @@ WEB = [
     "/catalog.mjs",
     "/clock.mjs",
     "/commands.mjs",
+    "/devices.mjs",
     "/dom.mjs",
     "/exceptions.mjs",
     "/format.mjs",
     "/limits.mjs",
     "/link.mjs",
+    "/pairing.mjs",
     "/protocol.mjs",
     "/readings.mjs",
     "/token.mjs",
     "/view.mjs",
 ]
-OPEN = {("GET", "/healthz")} | {(method, path) for path in WEB for method in ("GET", "HEAD")}
+# Pairing wants a code instead of a token: tests/integration/test_pairing.py.
+OPEN = {("GET", "/healthz"), ("POST", "/api/v1/pair")} | {
+    (method, path) for path in WEB for method in ("GET", "HEAD")
+}
 
 
 async def test_every_route_needs_the_token(app: FastAPI, driver: RecordingDriver) -> None:
