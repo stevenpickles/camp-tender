@@ -26,7 +26,8 @@ added to `mock_coach/ha.py`.
 - Before sending, the mock asks the kernel what the interface is, and refuses anything but `vcan`.
 - The mock's gateway may send, but only on a `vcan` interface. It checks that itself, and the gateway's own code does too.
 - The real gateway knows nothing about the mock and still cannot send at all.
-- It publishes on `127.0.0.1` only. It can run beside the real stack.
+- It publishes on `127.0.0.1` only. A separate file can open its screen, and nothing else, to the local network
+  ([below](#open-it-on-a-phone-or-tablet)). It can run beside the real stack.
 
 ## Start it
 
@@ -65,20 +66,21 @@ from the mock says "Mock data" at the top.
 ## Open it on a phone or tablet
 
 This works over the local network, without the internet. On the Pi, in the repository's folder, make the certificates
-once. The name is the Pi's own, `<hostname>.local`:
+once. The name is the Pi's own, `<hostname>.local`. Run it as the first user (ID 1000, see `id -u`) and without `sudo`,
+because the proxy reads the file as that user:
 
 ```
 scripts/local_https.sh data/mock/https
 ```
 
-Then open the screen to the local network, giving the Pi's address on it. Without `MOCK_HTTPS_BIND`, only the Pi itself
-can reach it. The router should always give the Pi this same address: if it changes, the proxy cannot start.
+Then open the screen to the networks the Pi is on. Without `MOCK_HTTPS_BIND`, only the Pi itself can reach it. Do not
+give one address there: after a power cut Docker can start before the Pi has it, and the proxy then stays down.
 
 ```
-MOCK_HTTPS_BIND=<address> docker compose -f mock_coach/docker-compose.https.yml up -d
+MOCK_HTTPS_BIND=0.0.0.0 docker compose -f mock_coach/docker-compose.https.yml up -d
 ```
 
-Each device must trust the Pi's certificate authority once. Copy `data/mock/https/ca.crt`, never `ca.key`, by a way you
+Each device must trust the Pi's certificate authority once. Copy `data/mock/https/ca.crt`, never the `.pem` files, by a way you
 trust: AirDrop, a cable, or a file share of your own. Do not download it over plain HTTP, where it could be swapped.
 
 - **iPhone or iPad:** open the file, then install it under Settings, General, VPN & Device Management. Then turn it on

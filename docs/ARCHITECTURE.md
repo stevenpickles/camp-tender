@@ -335,8 +335,9 @@ the token. **Phones and a wall tablet reach it over the coach's own Wi-Fi, by HT
 - A small proxy (Caddy) in its own container holds the certificate. No encryption code runs in the process
   that owns the CAN bus, and the gateway keeps its own checks.
 - The Pi is its own certificate authority (`scripts/local_https.sh`). Each device must be told once to trust
-  it. The authority is good for the Pi's one name and for no IP address, so a stolen key cannot be used to
-  pose as another site.
+  it. The authority's own key is thrown away. What stays on the Pi is an issuer limited to the Pi's name,
+  the names under it, and no IP address, so that its key, if stolen, cannot pose as another site. Tests
+  prove this with OpenSSL. No phone or tablet has been tested with a forged certificate.
 - Certificates are files that last 800 days, not ones renewed every few hours. The Pi has no
   battery-backed clock, so off-grid its time can be wrong, and short-lived ones could then fail.
 - Rejected: plain HTTP, because anyone on that Wi-Fi could read a token; and a public certificate, because

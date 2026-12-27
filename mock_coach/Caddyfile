@@ -11,6 +11,7 @@
 }
 
 :8443 {
-	tls /certs/server.crt /certs/server.key
+	# The certificate, its issuer and the key are in one file.
+	tls /certs/server.pem /certs/server.pem
 	reverse_proxy can-bus:8099
 }
