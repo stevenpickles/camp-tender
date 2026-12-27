@@ -163,6 +163,7 @@ async def test_a_failed_write_after_its_request_ended_is_not_an_unseen_error(
     pairing.cancel()
     await asyncio.gather(pairing, return_exceptions=True)
     await registry.settle(5)
+    del pairing  # it holds on to the change, which only complains once it is collected
     gc.collect()
     assert unseen == []
 
