@@ -36,15 +36,31 @@
   </form>
 </main>
 
+<main id="pair" class="signin" hidden>
+  <h1>Add this device</h1>
+  <p>It will show the coach and can control what the gateway allows. It stays signed in until somebody removes it.</p>
+  <form id="pair-form" method="post" autocomplete="off">
+    <label for="pair-name">Name for this device</label>
+    <input id="pair-name" type="text" maxlength="40" autocomplete="off" aria-describedby="pair-error">
+    <p id="pair-error" class="error" role="alert"></p>
+    <button type="submit" id="pair-submit">Add this device</button>
+    <button type="button" id="pair-cancel" class="plain">Not now</button>
+  </form>
+</main>
+
 <div id="app" class="app" hidden>
   <div id="screen"></div>
+  <section id="devices" class="devices" aria-label="Devices"></section>
   <footer class="foot">
     <div role="group" aria-label="Theme">
       <button type="button" data-theme-choice="auto">Auto</button>
       <button type="button" data-theme-choice="light">Day</button>
       <button type="button" data-theme-choice="dark">Night</button>
     </div>
-    <button type="button" id="signout">Sign out</button>
+    <div>
+      <button type="button" id="show-devices" aria-expanded="false" aria-controls="devices">Devices</button>
+      <button type="button" id="signout">Sign out</button>
+    </div>
   </footer>
 </div>
 

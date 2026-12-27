@@ -134,12 +134,28 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:v
 .signin h1{font-size:32px;font-weight:750;letter-spacing:-.02em}
 .signin form{display:grid;gap:10px;margin-top:22px}
 .signin label{font-weight:650}
-.signin input[type="password"]{min-height:48px;width:100%;padding:0 12px;font-size:16px;color:var(--ink);background:var(--surface);border:1.5px solid var(--edge);border-radius:4px}
+.signin input:not([type="checkbox"]){min-height:48px;width:100%;padding:0 12px;font-size:16px;color:var(--ink);background:var(--surface);border:1.5px solid var(--edge);border-radius:4px}
 .signin .check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:500}
 .signin .check input{width:22px;height:22px;accent-color:var(--ink)}
 .signin .hint{font-size:13.5px;color:var(--ink2)}
 .signin .error{color:var(--crit);font-weight:650}
 .signin button{background:var(--ink);color:var(--bg);border-color:var(--ink);min-height:48px}
+.signin button.plain{background:none;color:var(--ink);border-color:var(--edge)}
+
+/* ---- devices ---- */
+.devices:empty{display:none}
+.devices{padding:14px 16px 18px;border-top:2px solid var(--ink)}
+.devices>*{max-width:760px}
+.devices h2{font-size:20px;font-weight:750}
+.devices h2:focus{outline:none}
+.devices ul{list-style:none;padding:0;margin-bottom:12px}
+.devices li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;min-height:54px;border-bottom:1px solid var(--line)}
+.devices small,.devices .hint{font-size:13.5px;color:var(--ink2)}
+.devices .said{font-weight:650;min-height:1.35em;margin:4px 0}
+.devices .choice{display:flex;gap:6px}
+.code{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+.code>div{flex:1 1 240px;display:grid;gap:8px;justify-items:start}
+.qr{width:min(100%,300px);height:auto;flex:none}
 
 @media (min-width:900px){
   .top{padding:8px 24px}
@@ -159,5 +175,6 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:v
   .grp{margin-bottom:12px}
   .lr{min-height:31px}
   .foot{padding:6px 24px 8px}
+  .devices{padding:14px 24px 18px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

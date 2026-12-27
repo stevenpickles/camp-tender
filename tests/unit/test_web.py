@@ -37,7 +37,7 @@ def test_web_logic(node: str, suite: Path) -> None:
 
 def test_there_are_web_suites() -> None:
     names = {path.name.split(".")[0] for path in SUITES}
-    assert names >= {"commands", "exceptions", "link", "protocol", "readings"}
+    assert names >= {"commands", "exceptions", "link", "pairing", "protocol", "readings"}
 
 
 def test_web_files_stay_local_and_make_no_markup() -> None:

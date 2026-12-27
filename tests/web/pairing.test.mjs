@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  DevicePanel, onlyHere, pairingCode, pairingProblem, suggestedName,
+} from '../../gateway/src/camp_tender/web/pairing.mjs';
+
+const PHONE = { id: 'p', name: 'iPhone', connected: false, current: false };
+const WALL = { id: 'w', name: 'Wall', connected: true, current: true };
+const CODE = { url: 'https://c/#pair=x', qr: ['101'], expires_in_ms: 120000 };
+
+function rig() {
+  const it = { now: 0, sent: [], devices: [WALL], out: 0, answers: new Map() };
+  it.panel = new DevicePanel({
+    ask: async (method, path, body) => {
+      it.sent.push([method, path, body]);
+      const set = it.answers.get(`${method} ${path}`);
+      if (set) return set();
+      if (method === 'GET') return { status: 200, body: { devices: it.devices } };
+      if (method === 'POST') return { status: 201, body: CODE };
+      return { status: 204, body: null };
+    },
+    clock: () => it.now, origin: 'https://c', changed: () => {}, unauthorized: () => { it.out += 1; },
+  });
+  return it;
+}
+const settle = () => new Promise((resolve) => { setImmediate(resolve); });
+
+test('only a whole pairing fragment is a code', () => {
+  assert.equal(pairingCode('#pair=aZ_-9'), 'aZ_-9');
+  for (const bad of ['', '#', '#pair=', '#pair=a b', '#pair=a&x=1', '#xpair=a', 'pair=a']) {
+    assert.equal(pairingCode(bad), null, bad);
+  }
+});
+
+test('an address that other devices cannot reach is recognized', () => {
+  for (const host of ['localhost', 'LOCALHOST', '127.0.0.1', '[::1]', 'x.localhost']) {
+    assert.ok(onlyHere(host), host);
+  }
+  for (const host of ['bode.example.net', 'bode.local', '192.168.1.5', '100.64.0.1']) {
+    assert.ok(!onlyHere(host), host);
+  }
+});
+
+test('devices get a sensible first name', () => {
+  assert.equal(suggestedName('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', 5), 'iPhone');
+  assert.equal(suggestedName('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5), 'iPad');
+  assert.equal(suggestedName('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 0), 'Mac');
+  assert.equal(suggestedName('Mozilla/5.0 (Linux; Android 16) Mobile', 5), 'Android phone');
+  assert.equal(suggestedName('something', 0), 'Device');
+});
+
+test('only a token counts as paired', () => {
+  assert.equal(pairingProblem({ status: 201, body: { token: 't' } }), null);
+  for (const status of [0, 201, 200, 403, 409, 422, 500]) {
+    assert.ok(pairingProblem({ status, body: null }), String(status));
+  }
+});
+
+test('a new device takes the code off the screen and is named', async () => {
+  const it = rig();
+  await it.panel.toggle();
+  await it.panel.makeCode();
+  assert.equal(it.panel.secondsLeft(), 120);
+  it.devices = [WALL, PHONE];
+  it.now = 2000;
+  it.panel.tick();
+  await settle();
+  assert.equal(it.panel.code, null);
+  assert.equal(it.panel.note, 'iPhone was added.');
+});
+
+test('an expired code leaves the screen', async () => {
+  const it = rig();
+  await it.panel.toggle();
+  await it.panel.makeCode();
+  it.now = 119999;
+  it.panel.tick();
+  assert.ok(it.panel.code);
+  it.now = 120000;
+  it.panel.tick();
+  assert.equal(it.panel.code, null);
+  assert.match(it.panel.note, /expired/);
+});
+
+test('removing takes two steps and names the device', async () => {
+  const it = rig();
+  it.devices = [WALL, PHONE];
+  await it.panel.toggle();
+  await it.panel.remove('p');
+  assert.ok(!it.sent.some(([method]) => method === 'DELETE'));
+  it.panel.askToRemove('p');
+  await it.panel.remove('p');
+  assert.deepEqual(it.sent.filter(([method]) => method === 'DELETE').map(([, path]) => path),
+    ['/api/v1/devices/p']);
+  assert.equal(it.panel.note, 'iPhone was removed.');
+});
+
+test('a removal that was not stored says so', async () => {
+  const it = rig();
+  await it.panel.toggle();
+  it.answers.set('DELETE /api/v1/devices/w', () => ({ status: 500, body: { reason: 'not_saved' } }));
+  it.panel.askToRemove('w');
+  await it.panel.remove('w');
+  assert.match(it.panel.note, /could come back/);
+});
+
+test('no answer is a message, and never an empty list', async () => {
+  const it = rig();
+  it.answers.set('GET /api/v1/devices', () => { throw new Error('offline'); });
+  await it.panel.toggle();
+  assert.equal(it.panel.devices, null);
+  assert.match(it.panel.note, /did not answer/);
+});
+
+test('a refused token signs out, and nothing changes after the session has ended', async () => {
+  const it = rig();
+  it.answers.set('GET /api/v1/devices', () => ({ status: 401, body: null }));
+  await it.panel.toggle();
+  assert.equal(it.out, 1);
+  it.panel.stop();
+  await it.panel.makeCode();
+  assert.equal(it.panel.code, null);
+  await it.panel.refresh();
+  assert.equal(it.out, 1);
+});

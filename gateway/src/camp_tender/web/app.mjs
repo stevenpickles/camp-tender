@@ -3,9 +3,11 @@
 import { describe } from './catalog.mjs';
 import { steadyClock } from './clock.mjs';
 import { Commands, flightText } from './commands.mjs';
+import { devicesPanel } from './devices.mjs';
 import { paint } from './dom.mjs';
 import { announcement, issues, verdict } from './exceptions.mjs';
 import { Link } from './link.mjs';
+import { DevicePanel, pairingCode, pairingProblem, suggestedName } from './pairing.mjs';
 import { Feed } from './protocol.mjs';
 import { TokenStore } from './token.mjs';
 import { screen } from './view.mjs';
@@ -66,7 +68,9 @@ function applyTheme() {
 function showSignIn(message) {
   document.title = 'Sign in - camp-tender';
   $('screen').replaceChildren();
+  $('devices').replaceChildren();
   $('app').hidden = true;
+  $('pair').hidden = true;
   $('signin').hidden = false;
   $('signin-error').textContent = message;
   $('token').value = '';
@@ -78,10 +82,48 @@ function signOut(message = '') {
   session = null;
   tokens.clear();
   ending?.link.stop();
+  ending?.panel.stop();
   showSignIn(message);
 }
 
-const rejected = () => signOut('The gateway did not accept this token. Check it and try again.');
+const rejected = () => signOut('The gateway does not accept this token, or this device was removed. '
+  + 'Enter the API token, or scan a new code from a device that is signed in.');
+
+/* ---- pairing: this page was opened from a QR code ---- */
+
+function showPairing(code) {
+  document.title = 'Add this device - camp-tender';
+  $('pair').hidden = false;
+  $('pair-name').value = suggestedName(navigator.userAgent, navigator.maxTouchPoints);
+  // One tap is needed. A phone may load a link just to preview it, which must not use up the code.
+  $('pair-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if ($('pair-submit').disabled) return;
+    $('pair-submit').disabled = true;
+    $('pair-error').textContent = '';
+    let problem;
+    try {
+      const answer = await ask(null, 'POST', '/api/v1/pair', { code, name: $('pair-name').value });
+      problem = pairingProblem(answer);
+      if (problem === null && !$('pair').hidden) {
+        $('pair').hidden = true;
+        tokens.save(answer.body.token, true);
+        signIn(answer.body.token);
+      }
+    } catch {
+      problem = 'The gateway did not answer. Try again. If the code is then refused, make a new one.';
+    }
+    $('pair-error').textContent = problem ?? '';
+    $('pair-submit').disabled = false;
+  });
+}
+
+function start() {
+  $('pair').hidden = true;
+  const kept = tokens.load();
+  if (kept) signIn(kept);
+  else showSignIn('');
+}
 
 /* ---- one signed-in session ---- */
 
@@ -95,10 +137,12 @@ function readSeen() {
   }
 }
 
-async function post(token, path, body, signal) {
+async function ask(token, method, path, body, signal) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token !== null) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(path, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    method,
+    headers,
     body: body === null ? null : JSON.stringify(body),
     signal,
     cache: 'no-store',
@@ -116,7 +160,7 @@ function signIn(token) {
   const feed = new Feed(readSeen());
   const commands = new Commands({
     feed, clock, unauthorized: rejected, changed: draw,
-    post: (path, body, signal) => post(token, path, body, signal),
+    post: (path, body, signal) => ask(token, 'POST', path, body, signal),
   });
   const link = new Link({
     url: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/ws`,
@@ -138,7 +182,11 @@ function signIn(token) {
     },
     unauthorized: rejected,
   });
-  session = { feed, commands, link, spoken: null, phases: new Map(), saved: 0 };
+  const panel = new DevicePanel({
+    ask: (method, path, body) => ask(token, method, path, body, AbortSignal.timeout(10000)),
+    clock, origin: location.origin, changed: draw, unauthorized: rejected,
+  });
+  session = { feed, commands, link, panel, spoken: null, phases: new Map(), saved: 0 };
   link.start();
   render();
 }
@@ -163,10 +211,12 @@ function announce(found) {
 
 function render() {
   if (!session) return;
-  const { feed, commands } = session;
+  const { feed, commands, panel } = session;
   const now = clock();
   try {
     paint($('screen'), screen(feed, now, commands));
+    paint($('devices'), devicesPanel(panel, location.hostname));
+    $('show-devices').setAttribute('aria-expanded', String(panel.open));
     const found = issues(feed, now);
     document.title = `${verdict(feed, now, found).title} - camp-tender`;
     announce(found);
@@ -200,6 +250,7 @@ function everySecond() {
   if (!session) return;
   session.link.check();
   session.commands.tick();
+  session.panel.tick();
   render();
 }
 
@@ -231,6 +282,35 @@ $('screen').addEventListener('click', (event) => {
   render(); // now, not at the next frame: a tap must be seen at once
 });
 
+$('show-devices').addEventListener('click', () => {
+  if (!session) return;
+  session.panel.toggle();
+  render();
+  // Below the readings, so go there. Focus also tells a screen reader that it opened.
+  if (session?.panel.open) $('devices').querySelector('h2').focus();
+});
+
+$('devices').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-panel]');
+  if (!button || !session || button.getAttribute('aria-disabled') === 'true') return;
+  const { panel } = session;
+  const { id } = button.dataset;
+  ({
+    add: async () => {
+      await panel.makeCode();
+      render();
+      $('devices').querySelector('.code')?.scrollIntoView({ block: 'nearest' });
+    },
+    cancel: () => panel.cancelCode(),
+    ask: () => panel.askToRemove(id),
+    keep: () => panel.askToRemove(null),
+    remove: () => panel.remove(id),
+  })[button.dataset.panel]();
+  render();
+});
+
+$('pair-cancel').addEventListener('click', start);
+
 for (const button of document.querySelectorAll('[data-theme-choice]')) {
   button.addEventListener('click', () => {
     const choice = button.dataset.themeChoice;
@@ -252,6 +332,11 @@ window.addEventListener('pageshow', (event) => {
 
 applyTheme();
 setInterval(everySecond, 1000);
-const kept = tokens.load();
-if (kept) signIn(kept);
-else showSignIn('');
+const code = pairingCode(location.hash);
+// Out of the address bar and the history at once: it is a key until it is used.
+if (location.hash) history.replaceState(null, '', location.pathname);
+if (code) showPairing(code);
+else start();
+window.addEventListener('hashchange', () => {
+  if (pairingCode(location.hash)) location.reload(); // a code opened in a tab that was already here
+});
