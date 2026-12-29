@@ -5,7 +5,7 @@
 # A separate project with its own network, broker and data. It never uses the host's
 # network, so can0 does not exist for anything here: `can-bus` makes a virtual CAN bus
 # inside its own network namespace, and the gateway and the pretend coach share that.
-# Everything published is on 127.0.0.1 only.
+# Everything published is on 127.0.0.1 only. docker-compose.https.yml can open the screen.
 
 name: camp-tender-mock
 

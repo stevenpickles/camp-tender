@@ -26,7 +26,8 @@ added to `mock_coach/ha.py`.
 - Before sending, the mock asks the kernel what the interface is, and refuses anything but `vcan`.
 - The mock's gateway may send, but only on a `vcan` interface. It checks that itself, and the gateway's own code does too.
 - The real gateway knows nothing about the mock and still cannot send at all.
-- It publishes on `127.0.0.1` only. It can run beside the real stack.
+- It publishes on `127.0.0.1` only. A separate file can open its screen, and nothing else, to the local network
+  ([below](#open-it-on-a-phone-or-tablet)). It can run beside the real stack.
 
 ## Start it
 
@@ -62,20 +63,47 @@ battery and tanks, and the energy meter jumps: forward, or back if you chose a s
 With the tunnel above running, open <http://localhost:18099>. It asks for the token in `data/mock/api_token`. Every page
 from the mock says "Mock data" at the top.
 
-## Open it on a phone
+## Open it on a phone or tablet
 
-With the Pi and the phone on one Tailscale network, publish the mock there once. HTTPS certificates must be on for that
-network, and they put the Pi's name in a public log.
-
-```
-sudo tailscale serve --bg --https=443 http://127.0.0.1:18099
-```
-
-Then show a QR code for the first device, and scan it with the phone's camera:
+This works over the local network, without the internet. On the Pi, in the repository's folder, make the certificates
+once. The name is the Pi's own, `<hostname>.local`. Run it as the first user (ID 1000, see `id -u`) and without `sudo`,
+because the proxy reads the file as that user:
 
 ```
-docker compose -f mock_coach/docker-compose.yml exec gateway camp-tenderctl pair https://<pi>.<tailnet>.ts.net
+scripts/local_https.sh data/mock/https
 ```
+
+Then open the screen. Without `MOCK_HTTPS_BIND`, only the Pi itself can reach it. `0.0.0.0` opens it on every IPv4
+network the Pi is on: Ethernet, Wi-Fi, a VPN such as Tailscale, and any it joins later. Do not count on a firewall such as
+`ufw` to narrow that, because Docker's published ports can bypass it. Everyone there can load the sign-in page, but needs a
+code or the token to go further. One address in its place is narrower, but after a power cut Docker may start before the
+Pi has that address, and the proxy may then stay down.
+
+```
+MOCK_HTTPS_BIND=0.0.0.0 docker compose -f mock_coach/docker-compose.https.yml up -d
+```
+
+Each device must trust the Pi's certificate authority once. Copy `data/mock/https/ca.crt`, never the `.pem` files, by a way you
+trust: AirDrop, a cable, or a file share of your own. Do not download it over plain HTTP, where it could be swapped.
+
+- **iPhone or iPad:** open the file, then install it under Settings, General, VPN & Device Management. Then turn it on
+  under Settings, General, About, Certificate Trust Settings. Both steps are needed.
+- **Android:** Settings, search for "CA certificate", and install the file. Chrome then accepts it. Not tried yet.
+
+Show a QR code for the first device, and scan it with its camera:
+
+```
+docker compose -f mock_coach/docker-compose.yml exec gateway camp-tenderctl pair https://<hostname>.local:8443
+```
+
+The certificate lasts 800 days. To renew it, run the script again, then restart the proxy. Devices need nothing.
+
+```
+docker compose -f mock_coach/docker-compose.https.yml restart
+```
+
+To close it again, use `down` in place of `restart`. Start the mock first and stop it last, because the proxy uses its
+network.
 
 More devices can be added from the phone itself, under **Devices** at the bottom. A device can be removed there too.
 

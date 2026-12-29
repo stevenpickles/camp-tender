@@ -1,0 +1,17 @@
+# HTTPS for the local network, in front of the gateway. See docs/MOCK_COACH.md.
+{
+	admin off
+	# The certificates are files, from scripts/local_https.sh. Nothing here asks the internet.
+	auto_https off
+	persist_config off
+	# HTTP/3 uses UDP, which is not published: do not offer it.
+	servers {
+		protocols h1 h2
+	}
+}
+
+:8443 {
+	# The certificate, its issuer and the key are in one file.
+	tls /certs/server.pem /certs/server.pem
+	reverse_proxy can-bus:8099
+}

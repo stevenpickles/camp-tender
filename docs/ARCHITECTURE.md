@@ -266,7 +266,7 @@ reach the driver (verified in source). M1B proves it on the wire.
 
 | Interface | Reachable from | Protection |
 | --- | --- | --- |
-| Gateway API, port 8099 | The Pi only, by default | Bearer token. Plain HTTP, so think before opening it to the LAN |
+| Gateway API, port 8099 | The Pi only, by default | Bearer token. Plain HTTP, so never open it to the LAN directly: put HTTPS in front (ADR-5) |
 | MQTT broker, port 1883 | The Pi only | Accounts and an ACL that denies command topics |
 | Home Assistant, port 8123 | **The whole coach network** | Home Assistant login. Finish onboarding at once |
 | `can0` | Any process on the Pi's host network | Listen-only mode |
@@ -329,10 +329,24 @@ anything is wrong, then exceptions, six main figures, and a list of every readin
   confirmed" after 10 s without it. Nothing is retried, and nothing survives a lost link or a reload.
 
 The API still listens on `127.0.0.1` over plain HTTP. On a network, anyone who can listen could read
-the token. **Phones reach it over the owner's Tailscale network** (decided 2026-12-26): `tailscale serve`
-on the Pi adds HTTPS and passes requests to the loopback port, for that network only. Funnel, which would
-open it to the internet, must stay off. So far only the mock coach is published. How a wall display gets
-in without the internet is still open.
+the token. **Phones and a wall tablet reach it over the coach's own Wi-Fi, by HTTPS, with no internet**
+(decided 2026-12-27). So far only the mock coach has this.
+
+- A small proxy (Caddy) in its own container holds the certificate. No encryption code runs in the process
+  that owns the CAN bus, and the gateway keeps its own checks.
+- The Pi is its own certificate authority (`scripts/local_https.sh`). Each device must be told once to trust
+  it. The authority's own key is thrown away. What stays on the Pi is an issuer limited to the Pi's name,
+  the names under it, and no IP address, so that its key, if stolen, cannot pose as another site. Tests
+  prove this with OpenSSL. No phone or tablet has been tested with a forged certificate.
+- The mock may be open on every network the Pi is on. For the real gateway, which networks see it is to be
+  decided on purpose, not copied from the mock.
+- Certificates are files that last 800 days, not ones renewed every few hours. The Pi has no
+  battery-backed clock, so off-grid its time can be wrong, and short-lived ones could then fail.
+- Rejected: plain HTTP, because anyone on that Wi-Fi could read a token; and a public certificate, because
+  renewing it needs the internet.
+
+Tailscale (`tailscale serve`) is a stopgap for trying the mock from outside, not the way in. Funnel, which
+would open it to the internet, must stay off.
 
 ## ADR-6: Native power protocols
 

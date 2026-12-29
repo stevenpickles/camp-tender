@@ -34,5 +34,6 @@ compose-check: ## Validate the Compose configurations and refuse privileged serv
 		echo "ok: $${profile:-default}"; \
 	done
 	@docker compose -f mock_coach/docker-compose.yml config --quiet && echo "ok: mock coach"
+	@docker compose -f mock_coach/docker-compose.https.yml config --quiet && echo "ok: mock HTTPS"
 
 check: lint format-check typecheck test ## Everything a pull request needs
