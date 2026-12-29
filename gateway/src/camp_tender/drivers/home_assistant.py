@@ -98,6 +98,7 @@ AWNINGS = ("front_awning", "garage_awning", "patio_awning", "slide_awning")
 SLIDES = ("slide_1", "slide_2", "slide_3")
 ZONES = ("bedroom", "garage", "main")
 
+# TODO(M3): the IDS-CAN decoder must keep to these words too. The screen shows what it is given.
 MOVEMENT = frozenset({"opening", "closing", "stopped"})
 """A wrong entity could say "retracted", and somebody might drive off on the strength of it."""
 
