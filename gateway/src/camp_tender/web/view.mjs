@@ -1,10 +1,10 @@
 /* Draws the screen from the feed. It decides nothing about quality or safety. */
 
-import { FIELDS, OUTPUT_LEGS, SHORE_LEGS, TANKS, describe, sourceName } from './catalog.mjs';
+import { FIELDS, MOTORS, OUTPUT_LEGS, SHORE_LEGS, TANKS, ZONES, describe, sourceName } from './catalog.mjs';
 import { controlFor, flightText } from './commands.mjs';
 import { h, icon } from './dom.mjs';
 import { batteryDirection, fullestWaste, issues, verdict } from './exceptions.mjs';
-import { duration, number, valueText } from './format.mjs';
+import { duration, number, tankStep, valueText } from './format.mjs';
 import { LIMITS, levelOf, levelWord } from './limits.mjs';
 import { reading, shoreTotal, sourceState, total, whyMissing } from './readings.mjs';
 
@@ -21,12 +21,14 @@ function staleTag(r) {
   return h('span.tag', {}, r.age === null ? 'age unknown' : `${duration(r.age)} old`);
 }
 
-function conflict(r, shown) {
+function conflict(r, plain) {
+  const tank = r.id.startsWith('tank.');
+  const shown = tank ? (value) => valueText(r, value) : plain;
   const [a, b] = r.candidates;
   return h('span.v.q-conflict', {}, icon('conflict'),
     h('span.n', {}, shown(a.value)),
     h('span.ne', {}, h('span', { 'aria-hidden': 'true' }, '\u2260'), hidden(' disagrees with ')),
-    h('span.n', {}, shown(b.value)), h('span.u', {}, r.unit),
+    h('span.n', {}, shown(b.value)), !tank && h('span.u', {}, r.unit),
     h('span.tag', {}, `${sourceName(a.source)} vs ${sourceName(b.source)}`));
 }
 
@@ -37,6 +39,7 @@ function figure(feed, r, { tag = true, sign = true, absolute = false } = {}) {
   const shown = (value) => (typeof value === 'number'
     ? number(absolute ? Math.abs(value) : value, r.digits) : valueText(r, value));
   if (r.state === 'conflict') return conflict(r, shown);
+  const step = r.id.startsWith('tank.') ? tankStep(r.value) : null;
   const stale = r.state === 'stale';
   const age = stale && (tag || r.lastKnown) && staleTag(r);
   if (typeof r.value !== 'number') {
@@ -44,8 +47,8 @@ function figure(feed, r, { tag = true, sign = true, absolute = false } = {}) {
     return h(`span.st.${shape}.q-${r.state}`, {}, stale ? icon('stale') : h('i.pip'),
       h('span.w', {}, shown(r.value)), age);
   }
-  return h(`span.v.q-${r.state}`, {}, stale && sign && icon('stale'), h('span.n', {}, shown(r.value)),
-    h('span.u', {}, r.unit), age);
+  return h(`span.v.q-${r.state}`, {}, stale && sign && icon('stale'), h('span.n', {}, step ?? shown(r.value)),
+    !step && h('span.u', {}, r.unit), age);
 }
 
 const sum = (watts) =>
@@ -213,7 +216,9 @@ class Group {
       type: 'button', 'data-key': `act:${id}`, 'data-light': id, 'data-action': action,
       'aria-disabled': busy ? 'true' : null,
     }, verb, hidden(` ${r.label}`));
-    this.rows.push(row(r.label, [figure(this.feed, r), button], r.state !== 'valid' && !calm, id));
+    // Its heading says "Lights" already. Speech and the button keep the whole name.
+    const name = [r.label.replace(/ light$/, ''), r.label.endsWith(' light') && hidden(' light')];
+    this.rows.push(row(name, [figure(this.feed, r), button], r.state !== 'valid' && !calm, id));
 
     const note = (kind, ...text) => this.rows.push(
       h(`div.note.${kind}`, { 'data-key': `${kind}:${id}` },
@@ -266,7 +271,22 @@ function system(feed, now, controls) {
       row('Commands', h('span.w', {}, commands))));
 }
 
-function ledger(feed, now, commands) {
+const lightIds = (feed) => [...new Set([
+  ...FIELDS.keys(), ...feed.records.keys(), ...Object.keys(feed.controls),
+])].filter((id) => id.startsWith('light.'));
+
+function lights(feed, now, commands) {
+  const group = new Group(feed, now);
+  const ids = lightIds(feed);
+  for (const id of ids) group.light(id, commands);
+  // Counted only if every light that is shown is known now. Else the number could be wrong.
+  const known = ids.map((id) => group.read(id)).filter((r) => !waits(feed, r));
+  const on = known.filter((r) => r.value === true).length;
+  return group.render('Lights', known.length > 0 && known.every((r) => r.state === 'valid')
+    ? `${on} of ${known.length} on` : '');
+}
+
+function ledger(feed, now) {
   const group = (fill) => {
     const made = new Group(feed, now);
     fill(made);
@@ -298,32 +318,35 @@ function ledger(feed, now, commands) {
   const water = group((g) => {
     for (const id of TANKS) g.tank(id);
     g.add('water.pump');
-    g.add('water.heater');
+    g.add('water.fresh_tank_heater');
+    g.add('water.holding_tanks_heater');
   });
-  const lights = [...new Set([
-    ...FIELDS.keys(), ...feed.records.keys(), ...Object.keys(feed.controls),
-  ])].filter((id) => id.startsWith('light.'));
-  const comfort = group((g) => {
-    for (const id of lights) g.light(id, commands);
-    for (const id of ['climate.air_conditioner', 'climate.furnace', 'onecontrol.generator.state']) g.add(id);
+  const climate = group((g) => {
+    for (const [id, label] of ZONES) g.join(label, [`climate.${id}.temperature`, `climate.${id}.action`]);
   });
-  const position = group((g) => {
-    for (const id of ['position.slide', 'position.awning', 'position.leveling']) g.add(id);
+  const motion = group((g) => {
+    for (const [id] of MOTORS) g.add(`motion.${id}`);
+  });
+  const equipment = group((g) => {
+    g.add('onecontrol.generator.state');
+    g.add('position.leveling');
   });
   // Nothing that the gateway sends is hidden, even if this page has no name for it.
   const other = group((g) => {
     for (const id of feed.records.keys()) if (!FIELDS.has(id) && !id.startsWith('light.')) g.add(id);
   });
-  const controls = lights.some((id) => controlFor(feed, id, now));
+  const controls = lightIds(feed).some((id) => controlFor(feed, id, now));
   return [
     shore.render('Shore power', 'power monitor'),
     battery.render('Battery'),
     solar.render('Solar and output'),
     water.render('Water', 'mark shows the level to watch'),
-    comfort.render('Lights and climate'),
-    position.render('Position', 'status only'),
+    climate.render('Climate', 'status only'),
+    motion.render('Slides and awnings', 'movement only'),
+    equipment.render('Generator and leveling', 'status only'),
     other.render('Other readings'),
     system(feed, now, controls),
+    h('p.ro', {}, icon('eye'), 'Nothing here knows whether a slide or awning is in or out. Look before you travel.'),
     feed.mock && h('p.ro', {}, icon('eye'), 'These readings are pretend. They are not from the camper.'),
     h('p.ro', {}, icon('eye'), controls
       ? 'Only lights can be controlled here. The rest is status.'
@@ -339,7 +362,9 @@ export function screen(feed, now, commands) {
     h('main.body', {},
       h('section.lead', { 'aria-label': 'What needs attention' },
         lead(feed, now), feed.loaded && vitals(feed, now)),
-      feed.loaded && h('section.ledger', { 'aria-label': 'All readings' },
-        ledger(feed, now, commands))),
+      // Before the ledger, so that on a phone the controls come first. A wide screen has them
+      // below it, but nothing in the ledger takes the focus.
+      feed.loaded && h('section.lights', { 'aria-label': 'Lights' }, lights(feed, now, commands)),
+      feed.loaded && h('section.ledger', { 'aria-label': 'All readings' }, ledger(feed, now))),
   ];
 }

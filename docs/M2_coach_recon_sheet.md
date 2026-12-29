@@ -207,16 +207,21 @@ Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them
 | Grey tank 1 | | | ☐ |
 | Grey tank 2 | | | ☐ |
 | Black tank | | | ☐ |
+| Fuel tank | | | ☐ |
 | System voltage | | | ☐ |
 | In-Motion Lockout (sensor) | | | ☐ |
 | Data Healthy | | | ☐ |
-| Slide states | | | ☐ |
-| Awning states | | | ☐ |
+| Slides 1, 2, 3 | | | ☐ |
+| Awnings: front, garage, patio, slide | | | ☐ |
 | Generator state | | | ☐ |
 | Leveling state | | | ☐ |
-| Interior lights, awning light (state) | | | ☐ |
-| Air conditioner, furnace (state) | | | ☐ |
-| Water pump, water heater (state) | | | ☐ |
+| Lights, 17 of them (state) | | | ☐ |
+| Climate zones: bedroom, garage, main (temperature, action) | | | ☐ |
+| Water pump, fresh tank heater, holding tanks heater (state) | | | ☐ |
+
+- [ ] The tanks report thirds (the owner, 2026-12-28). What number does Home Assistant show for 1/3, and for 2/3? 1/3: ______ 2/3: ______ The screen takes 33 to 34
+      and 66 to 67 for them, and shows anything else in percent.
+- The slides report no position (the owner, 2026-12-28). Do not look for one by moving them.
 
 One that has no read-only entity: write "none". Its writable entity stays disabled all the same.
 

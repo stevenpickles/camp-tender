@@ -8,7 +8,7 @@ import {
 } from '../../gateway/src/camp_tender/web/commands.mjs';
 import { CONTROLS, delta, heartbeat, liveFeed, record } from './coach.mjs';
 
-const LIGHT = 'light.interior';
+const LIGHT = 'light.galley';
 const TICKET = {
   status: 201,
   body: { ticket: 't-1', boot_nonce: 'n-1', connection_epoch: 1, inventory_epoch: 7 },

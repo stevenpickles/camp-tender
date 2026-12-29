@@ -15,7 +15,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from mock_coach.model import Coach, Scenario
+from mock_coach.model import AWNINGS, LIGHT_NAMES, SLIDES, ZONES, Coach, Scenario
 
 PREFIX = "camp-tender-mock"
 
@@ -45,6 +45,22 @@ def _tank(field: str, name: str) -> Entity:
     return Entity("onecontrol", field, name, "%")
 
 
+def _flag(field: str, name: str) -> Entity:
+    return Entity("onecontrol", field, name, kind="binary_sensor")
+
+
+def _named(field: str, unit: str | None = None, device_class: str | None = None) -> Entity:
+    return Entity("onecontrol", field, field.replace("_", " ").capitalize(), unit, device_class)
+
+
+def thirds(level: float) -> int:
+    """What the coach's sensors report: 0/3, 1/3, 2/3 or 3/3 (the owner, 2026-12-28).
+
+    TODO(M2): whether Home Assistant rounds a third to 33 or 34. The screen takes both.
+    """
+    return 100 if level >= 90 else 67 if level >= 60 else 33 if level >= 30 else 0
+
+
 ENTITIES = (
     _watchdog("voltage_line_1", "Voltage line 1", "V", "voltage"),
     _watchdog("current_line_1", "Current line 1", "A", "current"),
@@ -58,16 +74,16 @@ ENTITIES = (
     _tank("grey_tank_1", "Grey tank 1"),
     _tank("grey_tank_2", "Grey tank 2"),
     _tank("black_tank", "Black tank"),
+    _tank("fuel_tank", "Fuel tank"),
     Entity("onecontrol", "data_healthy", "Data healthy", kind="binary_sensor"),
-    Entity("onecontrol", "interior_lights", "Interior lights", kind="binary_sensor"),
-    Entity("onecontrol", "awning_light", "Awning light", kind="binary_sensor"),
-    Entity("onecontrol", "water_pump", "Water pump", kind="binary_sensor"),
-    Entity("onecontrol", "water_heater", "Water heater", kind="binary_sensor"),
-    Entity("onecontrol", "furnace", "Furnace", kind="binary_sensor"),
-    Entity("onecontrol", "air_conditioner", "Air conditioner", kind="binary_sensor"),
+    *(_flag(field, f"{name} light") for field, name in LIGHT_NAMES.items()),
+    _flag("water_pump", "Water pump"),
+    _flag("fresh_tank_heater", "Fresh tank heater"),
+    _flag("holding_tanks_heater", "Holding tanks heater"),
+    *(_named(f"{zone}_temperature", unit="°F", device_class="temperature") for zone in ZONES),
+    *(_named(f"{zone}_action") for zone in ZONES),
     Entity("onecontrol", "generator", "Generator"),
-    Entity("onecontrol", "slide", "Slide"),
-    Entity("onecontrol", "awning", "Awning"),
+    *(_named(motor) for motor in SLIDES + AWNINGS),
     Entity("onecontrol", "leveling", "Leveling"),
 )
 DEVICES = {"onecontrol": "MOCK OneControl", "watchdog": "MOCK Watchdog"}
@@ -124,22 +140,23 @@ def readings(coach: Coach) -> dict[str, dict[str, Value]]:
     onecontrol: dict[str, Value] = {
         "system_voltage": round(coach.battery_v, 2),
         # Absent, not 0: an empty tank and a dead sensor must not look the same.
-        "fresh_tank": None if failed else round(coach.tanks["fresh"]),
-        "grey_tank_1": round(coach.tanks["grey_1"]),
-        "grey_tank_2": round(coach.tanks["grey_2"]),
-        "black_tank": round(coach.tanks["black"]),
+        "fresh_tank": None if failed else thirds(coach.tanks["fresh"]),
+        "grey_tank_1": thirds(coach.tanks["grey_1"]),
+        "grey_tank_2": thirds(coach.tanks["grey_2"]),
+        "black_tank": thirds(coach.tanks["black"]),
+        "fuel_tank": thirds(coach.tanks["fuel"]),
         "data_healthy": True,
-        "interior_lights": coach.light("interior_lights"),
-        "awning_light": coach.light("awning_light"),
         "water_pump": True,
-        "water_heater": coach.shore,
-        "furnace": coach.hour < 6,
-        "air_conditioner": coach.cooling,
+        "fresh_tank_heater": False,
+        "holding_tanks_heater": False,
         "generator": "off",
-        "slide": "extended",
-        "awning": "retracted",
-        "leveling": "level",
+        "leveling": "extended",
     }
+    onecontrol |= {name: coach.light(name) for name in LIGHT_NAMES}
+    onecontrol |= {f"{zone}_temperature": round(coach.temperature(zone)) for zone in ZONES}
+    onecontrol |= {f"{zone}_action": coach.action(zone) for zone in ZONES}
+    # The motor, not the position: nobody can tell from this whether a slide is in or out.
+    onecontrol |= dict.fromkeys(SLIDES + AWNINGS, "stopped")
     return {"watchdog": watchdog, "onecontrol": onecontrol}
 
 

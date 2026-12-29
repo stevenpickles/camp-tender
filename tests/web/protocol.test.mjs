@@ -86,7 +86,7 @@ test('a closed connection is not live, however recent its last message', () => {
 
 test('controls come from the last message, and a missing key means none', () => {
   const feed = liveFeed({}, CONTROLS);
-  assert.deepEqual(Object.keys(feed.controls), ['light.interior']);
+  assert.deepEqual(Object.keys(feed.controls), ['light.galley']);
   assert.equal(feed.commandsAvailable, true);
   feed.receive(heartbeat(10), 1);
   assert.deepEqual(feed.controls, {});

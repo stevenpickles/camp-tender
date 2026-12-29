@@ -13,6 +13,7 @@ import pytest
 from camp_tender import main
 from camp_tender.config import Settings
 from camp_tender.drivers import ids_can
+from camp_tender.drivers.home_assistant import HA_FIELDS
 from camp_tender.drivers.ids_can import CanState, LinkInfo, ListenOnlyError, TransmitBlockedError
 from camp_tender.gatekeeper import AuthorizedCommand
 from camp_tender.models import CommandAction, DeviceClass
@@ -30,7 +31,9 @@ from tests.helpers.fakes import FakeBus, until
 from tests.integration.test_main import TOKEN, running
 from tests.integration.test_main import settings as real_settings
 
-LIGHT = "light.interior"
+LIGHT = "light.galley"
+LIGHT_ADDRESS = can_nodes.NODES["light_galley"].address
+LIGHT_IDS = {f.logical_device_id for f in HA_FIELDS if f.logical_device_id.startswith("light.")}
 SOURCE = Path(gateway.__file__).read_text(encoding="utf-8")
 
 
@@ -86,35 +89,36 @@ async def send(client: httpx.AsyncClient, name: str, action: str) -> httpx.Respo
 
 async def test_a_light_switches_on_and_off(bench: Bench, client: httpx.AsyncClient) -> None:
     await bench.announce()
-    assert bench.coach.light("interior_lights") is False
+    assert bench.coach.light("light_galley") is False
     for action, on in (("turn_on", True), ("turn_off", False)):
         response = await send(client, LIGHT, action)
         assert response.status_code == 202, response.text
         assert len(bench.bus.sent) == 1
         bench.deliver()
-        assert bench.coach.light("interior_lights") is on
-        assert bench.coach.light("awning_light") is False
+        assert bench.coach.light("light_galley") is on
+        assert bench.coach.light("light_loft") is False
 
 
 async def test_a_motor_at_the_lights_address_stops_the_command(
     bench: Bench, client: httpx.AsyncClient
 ) -> None:
     await bench.announce(Scenario.CAN_ADDRESS_SWAP)
-    response = await send(client, LIGHT, "turn_on")
+    response = await send(client, "light.front_awning", "turn_on")
     assert (response.status_code, response.json()["reason"]) == (409, "node_ambiguous")
     assert bench.bus.sent == []
 
 
-async def test_nothing_but_the_two_lights_can_be_named(
-    bench: Bench, client: httpx.AsyncClient
-) -> None:
+async def test_nothing_but_the_lights_can_be_named(bench: Bench, client: httpx.AsyncClient) -> None:
     await bench.announce()
     snapshot = (await client.get("/api/v1/snapshot")).json()
     assert snapshot["mock"] is True, "the screen must be able to say so"
     assert snapshot["commands_available"] is True
     both = {"actions": ["turn_on", "turn_off"]}
-    assert snapshot["controls"] == {"light.interior": both, "light.awning": both}
-    for name in ("position.slide", "position.awning", "onecontrol.generator.state", "water.pump"):
+    assert snapshot["controls"] == dict.fromkeys(LIGHT_IDS, both)
+    assert {entry.logical_device_id for entry in gateway.ALLOWLIST} == LIGHT_IDS
+    # One of each kind, because more would meet the rate limit first.
+    for name in ("motion.slide_1", "motion.front_awning", "onecontrol.generator.state",
+                 "water.fresh_tank_heater"):  # fmt: skip
         response = await send(client, name, "turn_on")
         assert (response.status_code, response.json()["reason"]) == (403, "not_allowlisted")
     assert bench.bus.sent == []
@@ -211,7 +215,7 @@ async def test_the_real_gateway_offers_a_listed_light_but_cannot_switch_it(
         client.headers["Authorization"] = f"Bearer {TOKEN}"
         await until(lambda: not real.gatekeeper.inhibited)
         snapshot = (await client.get("/api/v1/snapshot")).json()
-        assert set(snapshot["controls"]) == {"light.interior", "light.awning"}
+        assert set(snapshot["controls"]) == LIGHT_IDS
         assert snapshot["commands_available"] is False
         assert snapshot["mock"] is False
         assert (await send(client, LIGHT, "turn_on")).status_code == 503
@@ -259,7 +263,7 @@ def test_the_encoder_refuses_what_a_relay_cannot_do() -> None:
 
 
 def test_only_the_mock_knows_the_light_type() -> None:
-    can_id, data = can_nodes.announcement(can_nodes.NODES["interior_lights"])
+    can_id, data = can_nodes.announcement(can_nodes.NODES["light_galley"])
     seen = {}
     for name, classes in (("real", None), ("mock", gateway.DEVICE_CLASSES)):
         inventory = gateway.NodeInventory(device_classes=classes)
@@ -271,21 +275,27 @@ def test_only_the_mock_knows_the_light_type() -> None:
 @pytest.mark.parametrize(
     ("can_id", "extended", "data"),
     [
-        (0x259, False, b""),
-        (0x00025902, True, b""),  # message data 2 would be REVERSE on a motor
-        (0x00025901, True, b"\x01"),
+        (0x200 | LIGHT_ADDRESS, False, b""),
+        (0x00020002 | LIGHT_ADDRESS << 8, True, b""),  # message data 2 would be REVERSE on a motor
+        (0x00020001 | LIGHT_ADDRESS << 8, True, b"\x01"),
         (0x0002EE01, True, b""),
-        (0x00005901, True, b""),
+        (0x00000001 | LIGHT_ADDRESS << 8, True, b""),
     ],
 )
 def test_other_frames_switch_nothing(can_id: int, extended: bool, data: bytes) -> None:
     assert can_nodes.command_target(can_id, extended, data) is None
 
 
+def test_a_good_frame_does_switch_that_light() -> None:
+    """So that the frames above fail for what is wrong with them, and not for their address."""
+    good = 0x00020001 | LIGHT_ADDRESS << 8
+    assert can_nodes.command_target(good, True, b"") == ("light_galley", True)
+
+
 def test_a_command_that_reaches_a_motor_is_shouted_about(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    slide = can_nodes.NODES["slide"].address
+    slide = can_nodes.NODES["slide_1"].address
     with caplog.at_level(logging.ERROR):
         obey(Coach(), 0x00020001 | slide << 8, True, b"")
     assert "DANGER" in caplog.text
@@ -309,11 +319,11 @@ def test_a_motor_at_the_lights_address_is_shouted_about_too(
 
 def test_a_switched_light_stays_so_until_the_next_dusk() -> None:
     coach = Coach(speed=3600.0, seed=1)
-    coach.switch("awning_light", True)
-    assert [coach.light(name) for name in LIGHTS] == [False, True]
+    coach.switch("light_loft", True)
+    assert [name for name in LIGHTS if coach.light(name)] == ["light_loft"]
     coach.step(8.0)  # 17:00
-    assert coach.light("awning_light")
-    coach.switch("interior_lights", False)
+    assert coach.light("light_loft")
+    coach.switch("light_galley", False)
     coach.step(1.5)  # 18:30
     assert all(coach.light(name) for name in LIGHTS)
 
@@ -321,10 +331,12 @@ def test_a_switched_light_stays_so_until_the_next_dusk() -> None:
 def test_a_stuck_light_ignores_commands() -> None:
     coach = Coach()
     coach.scenario = Scenario.LIGHT_STUCK
-    coach.switch("interior_lights", True)
-    assert coach.light("interior_lights") is False
+    coach.switch("light_galley", True)
+    assert coach.light("light_galley") is False
 
 
-def test_only_lights_can_be_switched() -> None:
-    with pytest.raises(ValueError, match="slide is not a light"):
-        Coach().switch("slide", True)
+@pytest.mark.parametrize("name", ["slide_1", "front_awning"])
+def test_only_lights_can_be_switched(name: str) -> None:
+    assert name in can_nodes.NODES, "a real node, and one of them shares a light's name"
+    with pytest.raises(ValueError, match=f"{name} is not a light"):
+        Coach().switch(name, True)

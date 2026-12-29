@@ -29,11 +29,11 @@ export const NORMAL = {
   'tank.fresh': record('tank.fresh', 80, vouched),
   'tank.grey_1': record('tank.grey_1', 15, vouched),
   'tank.black': record('tank.black', 20, vouched),
-  'light.interior': record('light.interior', false, vouched),
+  'light.galley': record('light.galley', false, vouched),
 };
 export const SOURCES = { watchdog: WORKING, gx: WORKING, ble: WORKING };
 export const CONTROLS = {
-  controls: { 'light.interior': { actions: ['turn_on', 'turn_off'] } },
+  controls: { 'light.galley': { actions: ['turn_on', 'turn_off'] } },
   commands_available: true, commands_inhibited: false, inhibit_reason: null,
 };
 

@@ -283,12 +283,12 @@ async def test_the_mock_gateway_switches_a_pretend_light_over_a_real_socket(
             peer.say(CanFrame(can_id, False, data, 0.0))
         await until(lambda: len(made.inventory.nodes) == len(can_nodes.NODES))
         gate = made.gatekeeper
-        await made.can.execute(gate.authorize(request_for(gate, name="light.interior")))
+        await made.can.execute(gate.authorize(request_for(gate, name="light.galley")))
         (heard,) = peer.heard()
         target = can_nodes.command_target(
             heard.arbitration_id, heard.is_extended_id, bytes(heard.data)
         )
-        assert target == ("interior_lights", True)
+        assert target == ("light_galley", True)
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):

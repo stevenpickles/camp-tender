@@ -16,7 +16,31 @@ BATTERY_WH = 7000.0
 LOAD_W = (350.0, 220.0)
 AIR_CONDITIONER_W = 1350.0
 CHARGER_EFFICIENCY = 0.92
-LIGHTS = ("interior_lights", "awning_light")
+LIGHT_W = 12.0
+# The names in the owner's OneControl app, 2026-12-27.
+LIGHT_NAMES = {
+    "light_front_awning": "Front Awning",
+    "light_front_cap": "Front Cap",
+    "light_galley": "Galley",
+    "light_garage_awning": "Garage Awning",
+    "light_garage_ceiling": "Garage Ceiling",
+    "light_kitchen_accent": "Kitchen Accent",
+    "light_kitchen_ceiling": "Kitchen Ceiling",
+    "light_kitchen_pendants": "Kitchen Pendants",
+    "light_kitchen_under_cabinet": "Kitchen Under Cabinet",
+    "light_living_room_ceiling": "Living Room Ceiling",
+    "light_loft": "Loft",
+    "light_ods_flood": "ODS Flood",
+    "light_patio_awning": "Patio Awning",
+    "light_slide_awning": "Slide Awning",
+    "light_slide_ceiling": "Slide Ceiling",
+    "light_soffit": "Soffit",
+    "light_underbody_accent": "Underbody Accent",
+}
+LIGHTS = tuple(LIGHT_NAMES)
+AWNINGS = ("front_awning", "garage_awning", "patio_awning", "slide_awning")
+SLIDES = ("slide_1", "slide_2", "slide_3")
+ZONES = {"bedroom": 76.0, "garage": 72.0, "main": 71.0}
 METER_ZERO = 1_798_243_200  # 2026-12-26, in Unix time
 
 
@@ -58,7 +82,7 @@ class Coach:
         # Follows the date, so a restart at the same speed moves the meter forward, not back.
         # A slower speed, or a clock that starts too early, can still move it back.
         self.energy_kwh = max(0.0, (time.time() - METER_ZERO) / 3600 * speed * 8.0)
-        self.tanks = {"fresh": 80.0, "grey_1": 15.0, "grey_2": 10.0, "black": 20.0}
+        self.tanks = {"fresh": 80.0, "grey_1": 15.0, "grey_2": 10.0, "black": 20.0, "fuel": 100.0}
         self.volts = (0.0, 0.0)
         self.watts = (0.0, 0.0)
         """What the inverter delivers on each leg."""
@@ -97,6 +121,16 @@ class Coach:
         """The air conditioner: 10 minutes on, 10 off, in the afternoon and on shore power."""
         return self.shore and 11 <= self.hour < 20 and self.seconds % 1200 < 600
 
+    def temperature(self, zone: str) -> float:
+        """Warmest in mid-afternoon."""
+        return ZONES[zone] + 2 * math.sin(math.pi * (self.hour - 9) / 12)
+
+    def action(self, zone: str) -> str:
+        """What a zone's equipment is doing. Only the main zone cools, and only two heat."""
+        if zone == "main" and self.cooling:
+            return "cooling"
+        return "heating" if zone != "garage" and self.hour < 6 else "idle"
+
     @property
     def battery_v(self) -> float:
         """12 V nominal is an assumption. TODO(M2): the coach's battery and its voltage."""
@@ -111,7 +145,7 @@ class Coach:
         hours = elapsed / 3600
 
         load = [watts + self._noise(8) for watts in LOAD_W]
-        load[1] += 60.0 * sum(self.light(name) for name in LIGHTS)
+        load[1] += LIGHT_W * sum(self.light(name) for name in LIGHTS)
         load[0] += AIR_CONDITIONER_W if self.cooling else 0.0
         self.watts = (load[0], load[1])
         self.volts = (120.5 + self._noise(0.6), 119.8 + self._noise(0.6))

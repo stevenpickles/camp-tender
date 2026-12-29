@@ -79,8 +79,8 @@ test('why a value is missing', () => {
     whyMissing(liveFeed({ [id]: record(id, null, { source: 'ids_can' }) }, options), id);
   // Its source works. A tank must report; a light may never have.
   assert.equal(lost('tank.fresh'), 'failed');
-  assert.equal(lost('light.interior'), 'later');
-  assert.equal(lost('light.interior', { seen: [['light.interior', 'ble']] }), 'failed');
+  assert.equal(lost('light.galley'), 'later');
+  assert.equal(lost('light.galley', { seen: [['light.galley', 'ble']] }), 'failed');
   // Its source does not.
   for (const ble of [SILENT, WAITING, { connected: false, quality: null }]) {
     assert.equal(lost('tank.fresh', { sources: { ble } }), 'source');
@@ -103,12 +103,12 @@ test('why a value is missing', () => {
 
 test('a field that drops out waits for the health of its source, then counts', () => {
   const feed = liveFeed();
-  feed.receive(delta(10, [record('light.interior', null)]), 500);
-  assert.equal(whyMissing(feed, 'light.interior'), 'checking');
+  feed.receive(delta(10, [record('light.galley', null)]), 500);
+  assert.equal(whyMissing(feed, 'light.galley'), 'checking');
   feed.receive(heartbeat(11), 900);
-  assert.equal(whyMissing(feed, 'light.interior'), 'failed');
-  feed.receive(delta(11, [record('light.interior', null)]), 1500);
-  assert.equal(whyMissing(feed, 'light.interior'), 'failed', 'still nothing is not a new change');
+  assert.equal(whyMissing(feed, 'light.galley'), 'failed');
+  feed.receive(delta(11, [record('light.galley', null)]), 1500);
+  assert.equal(whyMissing(feed, 'light.galley'), 'failed', 'still nothing is not a new change');
 });
 
 test('numbers and ages as text', () => {

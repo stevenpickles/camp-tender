@@ -10,12 +10,13 @@ or M3 checklists.
 
 | Equipment | Connects through | Where the mock starts | What it therefore does not test |
 | --- | --- | --- | --- |
-| OneControl on the CAN bus | IDS-CAN | Announcements on a virtual bus. Tanks, slide, awning, leveling and generator use documented types; the lights use a made-up one. The lights also obey a relay command | Status frames, which the gateway does not decode yet, and everything electrical |
+| OneControl on the CAN bus | IDS-CAN | Announcements on a virtual bus. Tanks, slides, awnings, leveling and generator use documented types; the lights use a made-up one. The lights also obey a relay command | Status frames, which the gateway does not decode yet, and everything electrical |
 | Victron GX: battery, solar, inverter | MQTT | A pretend GX that answers the keepalive | The real broker's timing, and whether this coach has a GX |
 | OneControl over Bluetooth | Home Assistant integration | The entities, under the `todo_m2_` IDs that the real configuration uses | Bluetooth and the integration itself |
 | Hughes Power Watchdog | Home Assistant integration | The same | The same |
 
-Which of these the coach really has is not known until M2. Tire pressure sensors and anything else found then can be
+The equipment and its names are those in the owner's OneControl app (2026-12-27). Everything else about it, such as
+addresses and entity IDs, is not known until M2, nor is what else the coach has. Tire pressure sensors and anything else found then can be
 added to `mock_coach/ha.py`.
 
 ## Why it cannot touch the real bus
@@ -112,10 +113,10 @@ page saved to the Home Screen may keep its own. If it asks for the token again, 
 
 ## Switch a light
 
-Use the buttons on the Watch list, under "Lights and climate".
+Use the buttons on the Watch list, under "Lights". They only switch on and off: dimming is not built yet.
 
 The mock's gateway (`mock_coach/gateway.py`) is the real code with three additions: it knows the pretend lights' type,
-its allowlist names the two lights, and it has an encoder. Every check in between is the real one. A command goes to the
+its allowlist names the lights, and it has an encoder. Every check in between is the real one. A command goes to the
 pretend light over the virtual bus. The new state comes back the way it would on the coach, through Home Assistant,
 which took about 2 s on the bench Pi (2026-12-26).
 
