@@ -32,6 +32,7 @@ from tests.integration.test_main import TOKEN, running
 from tests.integration.test_main import settings as real_settings
 
 LIGHT = "light.galley"
+LIGHT_ADDRESS = can_nodes.NODES["light_galley"].address
 LIGHT_IDS = {f.logical_device_id for f in HA_FIELDS if f.logical_device_id.startswith("light.")}
 SOURCE = Path(gateway.__file__).read_text(encoding="utf-8")
 
@@ -274,15 +275,21 @@ def test_only_the_mock_knows_the_light_type() -> None:
 @pytest.mark.parametrize(
     ("can_id", "extended", "data"),
     [
-        (0x259, False, b""),
-        (0x00025902, True, b""),  # message data 2 would be REVERSE on a motor
-        (0x00025901, True, b"\x01"),
+        (0x200 | LIGHT_ADDRESS, False, b""),
+        (0x00020002 | LIGHT_ADDRESS << 8, True, b""),  # message data 2 would be REVERSE on a motor
+        (0x00020001 | LIGHT_ADDRESS << 8, True, b"\x01"),
         (0x0002EE01, True, b""),
-        (0x00005901, True, b""),
+        (0x00000001 | LIGHT_ADDRESS << 8, True, b""),
     ],
 )
 def test_other_frames_switch_nothing(can_id: int, extended: bool, data: bytes) -> None:
     assert can_nodes.command_target(can_id, extended, data) is None
+
+
+def test_a_good_frame_does_switch_that_light() -> None:
+    """So that the frames above fail for what is wrong with them, and not for their address."""
+    good = 0x00020001 | LIGHT_ADDRESS << 8
+    assert can_nodes.command_target(good, True, b"") == ("light_galley", True)
 
 
 def test_a_command_that_reaches_a_motor_is_shouted_about(
@@ -328,6 +335,8 @@ def test_a_stuck_light_ignores_commands() -> None:
     assert coach.light("light_galley") is False
 
 
-def test_only_lights_can_be_switched() -> None:
-    with pytest.raises(ValueError, match="slide is not a light"):
-        Coach().switch("slide", True)
+@pytest.mark.parametrize("name", ["slide_1", "front_awning"])
+def test_only_lights_can_be_switched(name: str) -> None:
+    assert name in can_nodes.NODES, "a real node, and one of them shares a light's name"
+    with pytest.raises(ValueError, match=f"{name} is not a light"):
+        Coach().switch(name, True)

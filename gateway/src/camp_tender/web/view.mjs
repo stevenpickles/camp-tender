@@ -346,9 +346,10 @@ function ledger(feed, now) {
     equipment.render('Generator and leveling', 'status only'),
     other.render('Other readings'),
     system(feed, now, controls),
+    h('p.ro', {}, icon('eye'), 'Nothing here knows whether a slide or awning is in or out. Look before you travel.'),
     feed.mock && h('p.ro', {}, icon('eye'), 'These readings are pretend. They are not from the camper.'),
     h('p.ro', {}, icon('eye'), controls
-      ? 'Only lights can be controlled here. The rest is status. Nothing here knows whether a slide or awning is in or out.'
+      ? 'Only lights can be controlled here. The rest is status.'
       : 'This screen reads the coach. It does not control it.'),
   ];
 }
@@ -361,6 +362,8 @@ export function screen(feed, now, commands) {
     h('main.body', {},
       h('section.lead', { 'aria-label': 'What needs attention' },
         lead(feed, now), feed.loaded && vitals(feed, now)),
+      // Before the ledger, so that on a phone the controls come first. A wide screen has them
+      // below it, but nothing in the ledger takes the focus.
       feed.loaded && h('section.lights', { 'aria-label': 'Lights' }, lights(feed, now, commands)),
       feed.loaded && h('section.ledger', { 'aria-label': 'All readings' }, ledger(feed, now))),
   ];

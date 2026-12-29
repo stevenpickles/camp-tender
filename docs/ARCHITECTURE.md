@@ -317,9 +317,9 @@ anything is wrong, then exceptions, six main figures, and a list of every readin
   - It is off, and its open path closed, unless `CAMP_TENDER_DEVICES_PATH` is set. So far only the mock coach sets it.
 - **Exceptions.** One dead source is one exception, not one for each of its readings. Warning levels
   are in `web/limits.mjs`. They are design choices, not facts about this coach. The tanks report only
-  empty, 1/3, 2/3 or full, so the screen shows those words and not a percentage. The owner chose
-  (2026-12-27): waste warns at 2/3 and is critical when full; fresh water warns at 1/3 and is critical
-  when empty. Fuel follows fresh water until the owner says otherwise.
+  empty, 1/3, 2/3 or full, so the screen shows those words and not a percentage. Waste
+  warns at 2/3 and is critical when full (the owner, 2026-12-27). Fresh water warns at 1/3 and is
+  critical when empty (proposed to the owner, who did not object). Fuel follows fresh water for now.
 - **The equipment** is what the owner's OneControl app lists (2026-12-27): 17 lights, 3 climate zones,
   5 tanks, 2 tank heaters, the water pump, 3 slides, 4 awnings, the leveler and the generator. A light
   and an awning motor there have the same name, such as "Front Awning". A name therefore never
@@ -391,7 +391,7 @@ converters.
     coach will.
   - **Nobody can tell from here whether a slide or awning is in or out.** The integration reports the
     motor: "opening", "closing" or "stopped" (upstream, v1.0.62). The motors have no limit switches.
-    So these are `motion.` readings, and the screen says "movement only". It also has an optional
+    So these are `motion.` readings, the gateway drops any other word, and the screen says so. It also has an optional
     position attribute. TODO(M2): whether this coach fills it in, and whether it is ever right.
   - It is off until `CAMP_TENDER_HA_READINGS_ENABLED` is set, after M2 fills in the entity IDs (M0
     section 9).

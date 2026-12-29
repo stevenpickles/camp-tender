@@ -22,10 +22,12 @@ test('warning levels', () => {
   const at = (id, ...values) => values.map((value) => levelOf(id, value));
   // The steps that the coach's tanks report. A third may arrive as 33, 33.3 or 34.
   for (const id of ['tank.fresh', 'tank.fuel']) {
-    assert.deepEqual(at(id, 100, 67, 66, 34, 33, 0), ['ok', 'ok', 'ok', 'warn', 'warn', 'crit']);
+    assert.deepEqual(at(id, 100, 67, 66, 40, 34, 33, 5, 0),
+      ['ok', 'ok', 'ok', 'ok', 'warn', 'warn', 'warn', 'crit']);
   }
   for (const id of ['tank.grey_1', 'tank.grey_2', 'tank.black']) {
-    assert.deepEqual(at(id, 0, 33, 34, 66, 67, 100), ['ok', 'ok', 'ok', 'warn', 'warn', 'crit']);
+    assert.deepEqual(at(id, 0, 33, 34, 60, 66, 67, 95, 100),
+      ['ok', 'ok', 'ok', 'ok', 'warn', 'warn', 'warn', 'crit']);
   }
   assert.deepEqual(at('gx.battery.soc', 20, 19.9, 10, 9.9), ['ok', 'warn', 'warn', 'crit']);
   assert.deepEqual(at('solar.power', 0), ['ok']);
@@ -112,15 +114,15 @@ test('no readings at all is not all normal', () => {
 });
 
 test('a conflict names both readings', () => {
-  const candidates = [{ source: 'ids_can', value: 80 }, { source: 'ble', value: 5 }];
+  const candidates = [{ source: 'ids_can', value: 80 }, { source: 'ble', value: 4 }];
   const feed = liveFeed({ 'tank.fresh': record('tank.fresh', 80, { quality: 'conflict', candidates }) });
   const [issue] = issues(feed, 0);
-  assert.match(issue.detail, /Coach bus reads 80 %, OneControl reads 5 %/);
+  assert.match(issue.detail, /Coach bus reads 80 %, OneControl reads 4 %/);
   assert.equal(issue.severity, 'crit', 'either of them may be the true one');
 });
 
 test('the link comes first, and nothing is all normal without it', () => {
-  const feed = liveFeed({ 'tank.fresh': record('tank.fresh', 5) });
+  const feed = liveFeed({ 'tank.fresh': record('tank.fresh', 4) });
   assert.deepEqual(keys(feed, 3001), ['link:stale', 'field:tank.fresh:crit']);
   assert.deepEqual(keys(feed, 10001), ['link:disconnected', 'field:tank.fresh:crit']);
   assert.match(issues(feed, 10001)[1].detail, /^Before the link was lost/);
@@ -143,14 +145,14 @@ test('a tank speaks in the steps it knows, and in percent only between them', ()
   assert.deepEqual(says('tank.black', 67), ['Black tank getting full: 2/3. Dump soon.']);
   assert.deepEqual(says('tank.black', 100), ['Black tank full: Full. Dump soon.']);
   assert.deepEqual(says('tank.fresh', 33), ['Fresh tank low: 1/3. Refill soon.']);
-  assert.deepEqual(says('tank.fresh', 41), ['Fresh tank low: 41 %. Refill soon.']);
+  assert.deepEqual(says('tank.fresh', 39), ['Fresh tank low: 39 %. Refill soon.']);
   assert.deepEqual(says('tank.fresh', 67), []);
   assert.equal(valueText(describe('gx.battery.soc'), 100), '100 %', 'only a tank has steps');
 });
 
 test('critical comes before warning', () => {
   const feed = liveFeed({
-    'tank.black': record('tank.black', 95), 'tank.grey_1': record('tank.grey_1', 80),
+    'tank.black': record('tank.black', 96), 'tank.grey_1': record('tank.grey_1', 80),
   });
   assert.deepEqual(keys(feed), ['field:tank.black:crit', 'field:tank.grey_1:warn']);
 });
@@ -160,7 +162,7 @@ test('a screen reader hears new exceptions, not moving numbers', () => {
   const heard = new Set(low(20).map((issue) => issue.key));
   assert.equal(announcement(null, low(20)), 'Fresh tank low.');
   assert.equal(announcement(heard, low(19)), '');
-  assert.equal(announcement(heard, low(5)), 'Fresh tank empty.');
+  assert.equal(announcement(heard, low(4)), 'Fresh tank empty.');
   assert.equal(announcement(heard, []), 'All normal again.');
   assert.equal(announcement(null, []), '');
 });

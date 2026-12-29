@@ -19,10 +19,12 @@ import yaml
 from camp_tender.config import ConfigError, Settings
 from camp_tender.drivers.base import Sample
 from camp_tender.drivers.home_assistant import (
+    AWNINGS,
     HA_FIELDS,
     MAX_PAYLOAD_BYTES,
     PERIOD_S,
     READINGS_TOPIC,
+    SLIDES,
     HomeAssistantDriver,
     readings_client_factory,
 )
@@ -34,7 +36,7 @@ from tests.helpers.fakes import FakeClock, Pacer, until
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIGURATION = REPO / "configs" / "homeassistant" / "configuration.yaml"
-VOLTS, TANK, LIGHT, SLIDE = "shore.l1.voltage", "tank.fresh", "light.galley", "motion.slide_1"
+VOLTS, TANK, LIGHT, LEVELER = "shore.l1.voltage", "tank.fresh", "light.galley", "position.leveling"
 
 
 class FakeBroker:
@@ -112,13 +114,13 @@ def test_each_kind_of_reading_arrives(bench: Bench) -> None:
             VOLTS: {"value": 120.5, "age": 0.4},
             TANK: {"value": 0, "age": 0},
             LIGHT: {"value": False, "age": 0},
-            SLIDE: {"value": "extended", "age": 0},
+            LEVELER: {"value": "extended", "age": 0},
         }
     )
     assert bench.read(VOLTS) == (Quality.VALID, 120.5)
     assert bench.read(TANK) == (Quality.VALID, 0.0), "a real zero stays a zero"
     assert bench.read(LIGHT) == (Quality.VALID, False)
-    assert bench.read(SLIDE) == (Quality.VALID, "extended")
+    assert bench.read(LEVELER) == (Quality.VALID, "extended")
 
 
 def test_a_frozen_sensor_ages_although_messages_keep_coming(bench: Bench) -> None:
@@ -164,16 +166,16 @@ def test_silence_from_home_assistant_makes_everything_unavailable(bench: Bench) 
         (VOLTS, {"value": 120.5, "age": True}),
         (LIGHT, {"value": 1, "age": 0}),
         (LIGHT, {"value": "on", "age": 0}),
-        (SLIDE, {"value": "", "age": 0}),
-        (SLIDE, {"value": "<b>extended</b>", "age": 0}),
-        (SLIDE, {"value": "x" * 33, "age": 0}),
-        (SLIDE, {"value": 3, "age": 0}),
+        (LEVELER, {"value": "", "age": 0}),
+        (LEVELER, {"value": "<b>extended</b>", "age": 0}),
+        (LEVELER, {"value": "x" * 33, "age": 0}),
+        (LEVELER, {"value": 3, "age": 0}),
     ],
 )
 def test_a_reading_it_cannot_trust_replaces_the_old_one_with_nothing(
     bench: Bench, name: str, reading: object
 ) -> None:
-    good = {VOLTS: 120.5, LIGHT: True, SLIDE: "extended"}[name]
+    good = {VOLTS: 120.5, LIGHT: True, LEVELER: "extended"}[name]
     bench.say({name: {"value": good, "age": 0}})
     assert bench.read(name)[0] is Quality.VALID
     bench.clock.advance(1)
@@ -301,6 +303,16 @@ def rendered(sensors: dict[str, str], flags: dict[str, str], *, age: float = 1.0
     result = json.loads(text)
     assert isinstance(result, dict)
     return result
+
+
+@pytest.mark.parametrize("name", [f"motion.{motor}" for motor in SLIDES + AWNINGS])
+def test_nothing_can_say_that_a_slide_or_awning_is_in_or_out(bench: Bench, name: str) -> None:
+    for word in ("opening", "closing", "stopped"):
+        bench.say({name: {"value": word}})
+        assert bench.read(name) == (Quality.VALID, word)
+    for word in ("extended", "retracted", "open", "closed", "in", "out"):
+        bench.say({name: {"value": word}})
+        assert bench.read(name) == GONE, word
 
 
 HEALTHY = {"todo_m2_onecontrol_data_healthy": "on"}

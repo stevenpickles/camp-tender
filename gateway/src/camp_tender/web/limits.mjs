@@ -6,16 +6,16 @@ const high = (warn, crit) => ({
   side: 'high', warn, crit, warnWord: 'getting full', critWord: 'full', advice: 'Dump soon.',
 });
 
-/* The coach's tanks report empty, 1/3, 2/3 or full. The owner chose the steps (2026-12-27): waste
-   warns at 2/3 and is critical when full, fresh water warns at 1/3 and is critical when empty.
-   Each level is set between two steps, so that 33 or 34 for a third makes no difference.
-   Fuel follows fresh water. */
+/* The coach's tanks report empty, 1/3, 2/3 or full. Waste warns at 2/3 and
+   is critical when full (the owner, 2026-12-27). Fresh water warns at 1/3 and is critical when
+   empty (proposed to the owner, who did not object). Fuel follows fresh water. Each level is just
+   short of its step, so that 33 or 34 for a third makes no difference. */
 export const LIMITS = {
-  'tank.fresh': low(50, 15, 'low', 'empty', 'Refill soon.'),
-  'tank.fuel': low(50, 15, 'low', 'empty', 'Refuel soon.'),
-  'tank.grey_1': high(50, 85),
-  'tank.grey_2': high(50, 85),
-  'tank.black': high(50, 85),
+  'tank.fresh': low(40, 5, 'low', 'empty', 'Refill soon.'),
+  'tank.fuel': low(40, 5, 'low', 'empty', 'Refuel soon.'),
+  'tank.grey_1': high(60, 95),
+  'tank.grey_2': high(60, 95),
+  'tank.black': high(60, 95),
   'gx.battery.soc': {
     ...low(20, 10, 'low', 'almost empty', 'Reduce loads or restore shore power.'), name: 'Battery',
   },
