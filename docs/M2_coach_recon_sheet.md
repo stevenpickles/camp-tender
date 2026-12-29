@@ -219,9 +219,9 @@ Copy them from Home Assistant. These fill the `TODO(M2)` items. Do not type them
 | Climate zones: bedroom, garage, main (temperature, action) | | | ☐ |
 | Water pump, fresh tank heater, holding tanks heater (state) | | | ☐ |
 
-- [ ] What number does a tank send when the panel says 1/3, and 2/3? 1/3: ______ 2/3: ______ The screen takes 33 to 34
+- [ ] The tanks report thirds (the owner, 2026-12-28). What number does Home Assistant show for 1/3, and for 2/3? 1/3: ______ 2/3: ______ The screen takes 33 to 34
       and 66 to 67 for them, and shows anything else in percent.
-- [ ] Does a slide or awning entity have a `position` attribute? Do not move one to find out. ☐ yes, value ______ ☐ no
+- The slides report no position (the owner, 2026-12-28). Do not look for one by moving them.
 
 One that has no read-only entity: write "none". Its writable entity stays disabled all the same.
 

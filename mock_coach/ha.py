@@ -54,9 +54,9 @@ def _named(field: str, unit: str | None = None, device_class: str | None = None)
 
 
 def thirds(level: float) -> int:
-    """What the coach's probes can tell apart: empty, 1/3, 2/3 or full (the owner's app).
+    """What the coach's sensors report: 0/3, 1/3, 2/3 or 3/3 (the owner, 2026-12-28).
 
-    The numbers are a guess. TODO(M2): what the integration really sends for 1/3 and 2/3.
+    TODO(M2): whether Home Assistant rounds a third to 33 or 34. The screen takes both.
     """
     return 100 if level >= 90 else 67 if level >= 60 else 33 if level >= 30 else 0
 
