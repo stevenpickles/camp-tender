@@ -34,7 +34,7 @@ from tests.helpers.fakes import FakeClock, Pacer, until
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIGURATION = REPO / "configs" / "homeassistant" / "configuration.yaml"
-VOLTS, TANK, LIGHT, SLIDE = "shore.l1.voltage", "tank.fresh", "light.interior", "position.slide"
+VOLTS, TANK, LIGHT, SLIDE = "shore.l1.voltage", "tank.fresh", "light.galley", "motion.slide_1"
 
 
 class FakeBroker:
@@ -310,20 +310,25 @@ def test_the_template_leaves_out_what_does_not_exist_and_sends_null_for_what_is_
     sensors = {
         "todo_m2_onecontrol_fresh_tank": "80",
         "todo_m2_onecontrol_black_tank": "unavailable",
-        "todo_m2_onecontrol_slide": "Extended",
-        "todo_m2_onecontrol_awning": "unknown",
+        "todo_m2_onecontrol_slide_1": "Stopped",
+        "todo_m2_onecontrol_front_awning": "unknown",
+        "todo_m2_onecontrol_main_action": "unavailable",
         "todo_m2_watchdog_voltage_line_1": "120.5",
         "todo_m2_watchdog_voltage_line_2": "unavailable",
     }
-    flags = {"todo_m2_onecontrol_water_pump": "off", "todo_m2_onecontrol_furnace": "unavailable"}
+    flags = {
+        "todo_m2_onecontrol_water_pump": "off",
+        "todo_m2_onecontrol_light_galley": "unavailable",
+    }
     assert rendered(sensors, HEALTHY | flags) == {
         "shore.l1.voltage": {"value": 120.5, "age": 1.0},
         "shore.l2.voltage": {"value": None, "age": 1.0},
         "tank.fresh": {"value": 80.0},
         "tank.black": {"value": None},
-        "position.slide": {"value": "extended"},
-        "position.awning": {"value": None},
-        "climate.furnace": {"value": None},
+        "motion.slide_1": {"value": "stopped"},
+        "motion.front_awning": {"value": None},
+        "climate.main.action": {"value": None},
+        "light.galley": {"value": None},
         "water.pump": {"value": False},
     }
 

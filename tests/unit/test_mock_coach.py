@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import yaml
 from camp_tender.drivers.base import Sample
+from camp_tender.drivers.home_assistant import HA_FIELDS
 from camp_tender.drivers.ids_can import CanState, LinkInfo
 from camp_tender.drivers.victron_gx import GX_FIELDS, VictronGxDriver
 from camp_tender.models import DeviceClass, Source
@@ -17,7 +18,7 @@ from camp_tender.protocol.ids_can_codec import CanFrame, NodeInventory
 
 from mock_coach import can_nodes, gx, ha
 from mock_coach.__main__ import read_scenario, write_scenario
-from mock_coach.model import Coach, Scenario
+from mock_coach.model import AWNINGS, LIGHTS, SLIDES, Coach, Scenario
 from tests.helpers import static_rules as rules
 from tests.helpers.fakes import FakeClock
 
@@ -163,14 +164,14 @@ def test_the_gateway_reads_every_pretend_node() -> None:
     assert len(found) == len(nodes)
     assert found[nodes["fresh_tank"].address] is DeviceClass.TANK_SENSOR
     assert found[nodes["generator"].address] is DeviceClass.GENERATOR
-    assert found[nodes["slide"].address] is DeviceClass.MOMENTARY_H_BRIDGE
+    assert found[nodes["slide_1"].address] is DeviceClass.MOMENTARY_H_BRIDGE
     assert found[nodes["leveler"].address] is DeviceClass.LEVELER
     # Nobody has captured a G3250 light, so the mock must not pretend to know its type.
-    assert found[nodes["interior_lights"].address] is DeviceClass.UNKNOWN
+    assert found[nodes["light_galley"].address] is DeviceClass.UNKNOWN
 
 
 def test_address_swap_makes_the_lights_address_ambiguous() -> None:
-    address = can_nodes.NODES["interior_lights"].address
+    address = can_nodes.NODES[can_nodes.SWAPPED_LIGHT].address
     assert len(seen_by_the_gateway(Scenario.NORMAL).at_address(address)) == 1
     assert len(seen_by_the_gateway(Scenario.CAN_ADDRESS_SWAP).at_address(address)) == 2
 
@@ -280,8 +281,8 @@ def test_every_entity_has_a_reading() -> None:
         assert readings[entity.device][entity.field] is not None
 
 
-def published(scenario: Scenario) -> dict[str, str]:
-    return dict(ha.updates(coach(scenario)))
+def published(scenario: Scenario, hours: float = 0.0) -> dict[str, str]:
+    return dict(ha.updates(coach(scenario, hours)))
 
 
 @pytest.mark.parametrize("scenario", [Scenario.SHORE_LOST, Scenario.WATCHDOG_GONE])
@@ -321,7 +322,34 @@ def test_a_frozen_watchdog_repeats_itself_while_the_coach_goes_on() -> None:
 def test_a_failed_tank_sensor_is_null_not_zero() -> None:
     reading = json.loads(published(Scenario.TANK_SENSOR_FAILED)[ha.state_topic("onecontrol")])
     assert reading["fresh_tank"] is None
-    assert reading["black_tank"] > 0
+    assert reading["fuel_tank"] == 100
+
+
+def test_the_mock_has_what_the_gateway_expects_of_onecontrol() -> None:
+    """Both lists are from the owner's app, and written down twice so that they check each other."""
+    ids = {f.logical_device_id for f in HA_FIELDS}
+    assert {f"light.{n.removeprefix('light_')}" for n in LIGHTS} == {
+        name for name in ids if name.startswith("light.")
+    }
+    assert len(LIGHTS) == 17
+    assert {f"motion.{n}" for n in SLIDES + AWNINGS} == {n for n in ids if n.startswith("motion.")}
+
+
+def test_the_mock_says_no_more_than_the_coach_can() -> None:
+    for hour in range(0, 24, 3):
+        reading = json.loads(published(Scenario.NORMAL, hour)[ha.state_topic("onecontrol")])
+        tanks = {
+            value for name, value in reading.items() if "tank" in name and "heater" not in name
+        }
+        assert tanks <= {0, 33, 67, 100}
+        assert {reading[name] for name in SLIDES + AWNINGS} == {"stopped"}, "never in or out"
+
+
+@pytest.mark.parametrize(
+    ("level", "shown"), [(5, 0), (29, 0), (30, 33), (59, 33), (60, 67), (89, 67), (90, 100)]
+)
+def test_a_tank_reports_the_step_it_has_reached(level: float, shown: int) -> None:
+    assert ha.thirds(level) == shown
 
 
 # --- the coach itself ---

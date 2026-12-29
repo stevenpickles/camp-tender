@@ -21,7 +21,7 @@ from typing import Any
 
 from camp_tender.drivers.ids_can import LinkInfo, read_link
 
-from mock_coach.model import Scenario
+from mock_coach.model import AWNINGS, LIGHTS, SLIDES, Scenario
 
 MADE_UP_PRODUCT = 0xFF00
 LIGHT_TYPE = 0xF0
@@ -40,16 +40,16 @@ NODES = {
     "grey_tank_2": Node(0x53, 10, 0xFF03),
     "black_tank": Node(0x54, 10, 0xFF04),
     "generator": Node(0x55, 24, 0xFF05),
-    "slide": Node(0x56, 33, 0xFF06),
-    "awning": Node(0x57, 33, 0xFF07),
     "leveler": Node(0x58, 40, 0xFF08),
-    "interior_lights": Node(0x59, LIGHT_TYPE, 0xFF09),
-    "awning_light": Node(0x5A, LIGHT_TYPE, 0xFF0A),
+    "fuel_tank": Node(0x59, 10, 0xFF09),
+    **{name: Node(0x60 + i, 33, 0xFF10 + i) for i, name in enumerate(SLIDES + AWNINGS)},
+    **{name: Node(0x70 + i, LIGHT_TYPE, 0xFF20 + i) for i, name in enumerate(LIGHTS)},
 }
 
 
-SWAPPED_LIGHT = "interior_lights"
-"""Whose address a motor takes in ``can-address-swap``."""
+SWAPPED_LIGHT = "light_front_awning"
+SWAPPED_MOTOR = "front_awning"
+"""In ``can-address-swap`` the motor takes the light's address. The coach has both, by one name."""
 
 
 class NotAMockBusError(RuntimeError):
@@ -73,7 +73,7 @@ def announcements(scenario: Scenario) -> list[tuple[int, bytes]]:
     frames = [announcement(node) for node in NODES.values()]
     if scenario is Scenario.CAN_ADDRESS_SWAP:
         # The hazard the gatekeeper exists for: a motor turns up at a light's address.
-        light, motor = NODES[SWAPPED_LIGHT], NODES["slide"]
+        light, motor = NODES[SWAPPED_LIGHT], NODES[SWAPPED_MOTOR]
         frames.append(announcement(Node(light.address, motor.device_type, motor.function)))
     return frames
 

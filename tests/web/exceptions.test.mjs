@@ -7,6 +7,8 @@ import {
   announcement, fullestWaste, issues, verdict,
 } from '../../gateway/src/camp_tender/web/exceptions.mjs';
 import { LIMITS, levelOf } from '../../gateway/src/camp_tender/web/limits.mjs';
+import { describe } from '../../gateway/src/camp_tender/web/catalog.mjs';
+import { tankStep, valueText } from '../../gateway/src/camp_tender/web/format.mjs';
 import { Feed } from '../../gateway/src/camp_tender/web/protocol.mjs';
 import { NORMAL, SILENT, WORKING, delta, heartbeat, liveFeed, record } from './coach.mjs';
 
@@ -18,14 +20,17 @@ const dead = (prefix) => each(prefix, (r) => ({ ...r, value: null, quality: 'una
 
 test('warning levels', () => {
   const at = (id, ...values) => values.map((value) => levelOf(id, value));
-  assert.deepEqual(at('tank.fresh', 25, 24.9, 10, 9.9, 0), ['ok', 'warn', 'warn', 'crit', 'crit']);
+  // The steps that the coach's tanks report. A third may arrive as 33, 33.3 or 34.
+  for (const id of ['tank.fresh', 'tank.fuel']) {
+    assert.deepEqual(at(id, 100, 67, 66, 34, 33, 0), ['ok', 'ok', 'ok', 'warn', 'warn', 'crit']);
+  }
   for (const id of ['tank.grey_1', 'tank.grey_2', 'tank.black']) {
-    assert.deepEqual(at(id, 75, 75.1, 90, 90.1), ['ok', 'warn', 'warn', 'crit']);
+    assert.deepEqual(at(id, 0, 33, 34, 66, 67, 100), ['ok', 'ok', 'ok', 'warn', 'warn', 'crit']);
   }
   assert.deepEqual(at('gx.battery.soc', 20, 19.9, 10, 9.9), ['ok', 'warn', 'warn', 'crit']);
   assert.deepEqual(at('solar.power', 0), ['ok']);
   assert.equal(levelOf('tank.fresh', null), 'ok', 'nothing is not a low level');
-  assert.equal(Object.keys(LIMITS).length, 5);
+  assert.equal(Object.keys(LIMITS).length, 6);
 });
 
 test('all normal', () => {
@@ -80,7 +85,7 @@ test('a dead tank sensor is an exception, also just after a page reload', () => 
 });
 
 test('what was never available stays calm', () => {
-  const never = Object.fromEntries(['light.interior', 'water.pump', 'climate.furnace']
+  const never = Object.fromEntries(['light.galley', 'water.pump', 'climate.main.action']
     .map((id) => [id, record(id, null, { source: 'ids_can' })]));
   const feed = liveFeed(never, { sources: { ids_can: { connected: true, quality: null } } });
   assert.deepEqual(keys(feed), []);
@@ -96,8 +101,8 @@ test('a source that is switched off has no records, and that is calm too', () =>
 });
 
 test('a light that worked earlier and stopped is an exception', () => {
-  const feed = liveFeed(dead('light.'), { seen: [['light.interior', 'ble']] });
-  assert.deepEqual(keys(feed), ['field:light.interior:missing']);
+  const feed = liveFeed(dead('light.'), { seen: [['light.galley', 'ble']] });
+  assert.deepEqual(keys(feed), ['field:light.galley:missing']);
 });
 
 test('no readings at all is not all normal', () => {
@@ -130,6 +135,19 @@ test('before the first snapshot it says that it is connecting, then that it cann
   assert.equal(verdict(feed, 10001).title, 'Cannot reach the gateway');
 });
 
+test('a tank speaks in the steps it knows, and in percent only between them', () => {
+  assert.deepEqual([0, 33, 34, 66, 67, 100].map(tankStep), ['Empty', '1/3', '1/3', '2/3', '2/3', 'Full']);
+  assert.deepEqual([1, 30, 50, 99].map(tankStep), [null, null, null, null]);
+  const says = (id, level) => issues(liveFeed({ [id]: record(id, level) }), 0)
+    .map((issue) => `${issue.title}: ${issue.detail}`);
+  assert.deepEqual(says('tank.black', 67), ['Black tank getting full: 2/3. Dump soon.']);
+  assert.deepEqual(says('tank.black', 100), ['Black tank full: Full. Dump soon.']);
+  assert.deepEqual(says('tank.fresh', 33), ['Fresh tank low: 1/3. Refill soon.']);
+  assert.deepEqual(says('tank.fresh', 41), ['Fresh tank low: 41 %. Refill soon.']);
+  assert.deepEqual(says('tank.fresh', 67), []);
+  assert.equal(valueText(describe('gx.battery.soc'), 100), '100 %', 'only a tank has steps');
+});
+
 test('critical comes before warning', () => {
   const feed = liveFeed({
     'tank.black': record('tank.black', 95), 'tank.grey_1': record('tank.grey_1', 80),
@@ -142,7 +160,7 @@ test('a screen reader hears new exceptions, not moving numbers', () => {
   const heard = new Set(low(20).map((issue) => issue.key));
   assert.equal(announcement(null, low(20)), 'Fresh tank low.');
   assert.equal(announcement(heard, low(19)), '');
-  assert.equal(announcement(heard, low(5)), 'Fresh tank almost empty.');
+  assert.equal(announcement(heard, low(5)), 'Fresh tank empty.');
   assert.equal(announcement(heard, []), 'All normal again.');
   assert.equal(announcement(null, []), '');
 });
@@ -174,8 +192,8 @@ test('a source that has not connected yet is an exception from the start', () =>
 });
 
 test('equipment that exists but has no reading is missed, unless nothing ever mentioned it', () => {
-  assert.deepEqual(keys(liveFeed(gone('climate.furnace', true))), ['field:climate.furnace:missing']);
-  assert.deepEqual(keys(liveFeed(gone('climate.furnace', false))), []);
+  assert.deepEqual(keys(liveFeed(gone('climate.main.action', true))), ['field:climate.main.action:missing']);
+  assert.deepEqual(keys(liveFeed(gone('climate.main.action', false))), []);
 });
 
 test('a Watchdog that says nothing is an exception, and one that is not fitted has no records', () => {

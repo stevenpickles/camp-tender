@@ -70,20 +70,47 @@ def _coach(name: str, kind: Kind) -> HaField:
     return HaField(name, kind, Source.BLE, primary=Source.IDS_CAN)
 
 
+# What the owner's OneControl app lists (2026-12-27). The names are the coach's. How each one
+# appears in Home Assistant is not known yet: TODO(M2).
+LIGHTS = (
+    "front_awning",
+    "front_cap",
+    "galley",
+    "garage_awning",
+    "garage_ceiling",
+    "kitchen_accent",
+    "kitchen_ceiling",
+    "kitchen_pendants",
+    "kitchen_under_cabinet",
+    "living_room_ceiling",
+    "loft",
+    "ods_flood",
+    "patio_awning",
+    "slide_awning",
+    "slide_ceiling",
+    "soffit",
+    "underbody_accent",
+)
+TANKS = ("fresh", "grey_1", "grey_2", "black", "fuel")
+AWNINGS = ("front_awning", "garage_awning", "patio_awning", "slide_awning")
+SLIDES = ("slide_1", "slide_2", "slide_3")
+ZONES = ("bedroom", "garage", "main")
+
+# ``motion.`` says whether a motor is moving, never where it stopped: the slides and awnings
+# have no limit switches, and the integration reports the motor (upstream, v1.0.62).
 # An ``onecontrol.`` ID is OneControl's own view of something that ADR-7 gives to another
 # source, as ``gx.`` is for the GX.
 HA_FIELDS: tuple[HaField, ...] = (
     *(_shore(f"{leg}.{what}") for leg in ("l1", "l2") for what in ("voltage", "current", "power")),
     _shore("energy"),
-    *(_coach(f"tank.{tank}", Kind.NUMBER) for tank in ("fresh", "grey_1", "grey_2", "black")),
-    _coach("light.interior", Kind.FLAG),
-    _coach("light.awning", Kind.FLAG),
-    _coach("climate.air_conditioner", Kind.FLAG),
-    _coach("climate.furnace", Kind.FLAG),
+    *(_coach(f"tank.{tank}", Kind.NUMBER) for tank in TANKS),
+    *(_coach(f"light.{light}", Kind.FLAG) for light in LIGHTS),
+    *(_coach(f"climate.{zone}.temperature", Kind.NUMBER) for zone in ZONES),
+    *(_coach(f"climate.{zone}.action", Kind.WORD) for zone in ZONES),
     _coach("water.pump", Kind.FLAG),
-    _coach("water.heater", Kind.FLAG),
-    _coach("position.slide", Kind.WORD),
-    _coach("position.awning", Kind.WORD),
+    _coach("water.fresh_tank_heater", Kind.FLAG),
+    _coach("water.holding_tanks_heater", Kind.FLAG),
+    *(_coach(f"motion.{motor}", Kind.WORD) for motor in SLIDES + AWNINGS),
     _coach("position.leveling", Kind.WORD),
     HaField("onecontrol.battery.voltage", Kind.NUMBER, Source.BLE),
     HaField("onecontrol.generator.state", Kind.WORD, Source.BLE),

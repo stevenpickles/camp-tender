@@ -189,6 +189,10 @@ template:
 #
 # The names on the left belong to gateway/src/camp_tender/drivers/home_assistant.py. Add one
 # there first. TODO(M2), TODO(M4): the entity IDs, as above.
+#
+# TODO(M2): the loops below read `sensor` and `binary_sensor` entities. Upstream (v1.0.62)
+# offers lights, the pump, tank heaters and climate zones only as writable `light`, `switch`
+# and `climate` entities, so these need their own loop, or stay out (ADR-6).
 automation:
   - id: camp_tender_send_readings
     alias: camp-tender send readings
@@ -225,19 +229,45 @@ automation:
                   'tank.grey_1': 'todo_m2_onecontrol_grey_tank_1',
                   'tank.grey_2': 'todo_m2_onecontrol_grey_tank_2',
                   'tank.black': 'todo_m2_onecontrol_black_tank',
+                  'tank.fuel': 'todo_m2_onecontrol_fuel_tank',
+                  'climate.bedroom.temperature': 'todo_m2_onecontrol_bedroom_temperature',
+                  'climate.garage.temperature': 'todo_m2_onecontrol_garage_temperature',
+                  'climate.main.temperature': 'todo_m2_onecontrol_main_temperature',
                   'onecontrol.battery.voltage': 'todo_m2_onecontrol_system_voltage'} -%}
             {%- set words = {
-                  'position.slide': 'todo_m2_onecontrol_slide',
-                  'position.awning': 'todo_m2_onecontrol_awning',
+                  'motion.slide_1': 'todo_m2_onecontrol_slide_1',
+                  'motion.slide_2': 'todo_m2_onecontrol_slide_2',
+                  'motion.slide_3': 'todo_m2_onecontrol_slide_3',
+                  'motion.front_awning': 'todo_m2_onecontrol_front_awning',
+                  'motion.garage_awning': 'todo_m2_onecontrol_garage_awning',
+                  'motion.patio_awning': 'todo_m2_onecontrol_patio_awning',
+                  'motion.slide_awning': 'todo_m2_onecontrol_slide_awning',
+                  'climate.bedroom.action': 'todo_m2_onecontrol_bedroom_action',
+                  'climate.garage.action': 'todo_m2_onecontrol_garage_action',
+                  'climate.main.action': 'todo_m2_onecontrol_main_action',
                   'position.leveling': 'todo_m2_onecontrol_leveling',
                   'onecontrol.generator.state': 'todo_m2_onecontrol_generator'} -%}
             {%- set flags = {
-                  'light.interior': 'todo_m2_onecontrol_interior_lights',
-                  'light.awning': 'todo_m2_onecontrol_awning_light',
-                  'climate.air_conditioner': 'todo_m2_onecontrol_air_conditioner',
-                  'climate.furnace': 'todo_m2_onecontrol_furnace',
+                  'light.front_awning': 'todo_m2_onecontrol_light_front_awning',
+                  'light.front_cap': 'todo_m2_onecontrol_light_front_cap',
+                  'light.galley': 'todo_m2_onecontrol_light_galley',
+                  'light.garage_awning': 'todo_m2_onecontrol_light_garage_awning',
+                  'light.garage_ceiling': 'todo_m2_onecontrol_light_garage_ceiling',
+                  'light.kitchen_accent': 'todo_m2_onecontrol_light_kitchen_accent',
+                  'light.kitchen_ceiling': 'todo_m2_onecontrol_light_kitchen_ceiling',
+                  'light.kitchen_pendants': 'todo_m2_onecontrol_light_kitchen_pendants',
+                  'light.kitchen_under_cabinet': 'todo_m2_onecontrol_light_kitchen_under_cabinet',
+                  'light.living_room_ceiling': 'todo_m2_onecontrol_light_living_room_ceiling',
+                  'light.loft': 'todo_m2_onecontrol_light_loft',
+                  'light.ods_flood': 'todo_m2_onecontrol_light_ods_flood',
+                  'light.patio_awning': 'todo_m2_onecontrol_light_patio_awning',
+                  'light.slide_awning': 'todo_m2_onecontrol_light_slide_awning',
+                  'light.slide_ceiling': 'todo_m2_onecontrol_light_slide_ceiling',
+                  'light.soffit': 'todo_m2_onecontrol_light_soffit',
+                  'light.underbody_accent': 'todo_m2_onecontrol_light_underbody_accent',
                   'water.pump': 'todo_m2_onecontrol_water_pump',
-                  'water.heater': 'todo_m2_onecontrol_water_heater'} -%}
+                  'water.fresh_tank_heater': 'todo_m2_onecontrol_fresh_tank_heater',
+                  'water.holding_tanks_heater': 'todo_m2_onecontrol_holding_tanks_heater'} -%}
             {%- set ns = namespace(out=[], age=none) -%}
             {%- for entity in shore.values() -%}
               {%- set s = states.sensor[entity] -%}

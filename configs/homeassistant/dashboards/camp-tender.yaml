@@ -95,6 +95,10 @@ views:
             name: Black tank
             secondary_info: last-updated
             tap_action: {action: none}
+          - entity: sensor.todo_m2_onecontrol_fuel_tank
+            name: Fuel tank
+            secondary_info: last-updated
+            tap_action: {action: none}
 
       # From the one-minute copies: the raw entities have no history.
       - type: history-graph

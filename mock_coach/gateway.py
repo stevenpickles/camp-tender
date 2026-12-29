@@ -5,7 +5,7 @@ identity check just before the frame, and the block on real interfaces. Three th
 and each is something the real gateway does not have:
 
 - a type map that says the mock's made-up light type is a relay;
-- an allowlist that names the two pretend lights;
+- an allowlist that names the pretend lights;
 - an encoder. The real gateway's only encoder refuses everything.
 
 It opens the bus for sending. Two locks keep that to a virtual bus: ``require_virtual``
@@ -33,6 +33,7 @@ from camp_tender.models import (
 from camp_tender.protocol.ids_can_codec import CanFrame, NodeInventory
 
 from mock_coach.can_nodes import LIGHT_TYPE, MADE_UP_PRODUCT, NODES, require_virtual
+from mock_coach.model import LIGHTS
 
 MOCK_GATEWAY_ADDRESS = 0xF1
 """Made up, like every address here. TODO(M3)"""
@@ -58,10 +59,7 @@ def _light(logical_device_id: str, node: str) -> AllowlistEntry:
     )
 
 
-ALLOWLIST = (
-    _light("light.interior", "interior_lights"),
-    _light("light.awning", "awning_light"),
-)
+ALLOWLIST = tuple(_light(f"light.{node.removeprefix('light_')}", node) for node in LIGHTS)
 
 
 class MockLightEncoder:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -76,13 +77,19 @@ def test_only_one_module_can_ask_for_a_command() -> None:
     assert [name for name, text in FILES.items() if "command-tickets" in text] == ["commands.mjs"]
 
 
-def test_the_catalog_names_every_reading_and_source() -> None:
-    catalog = FILES["catalog.mjs"]
-    # The shore legs are written once for both.
-    ids = set(re.findall(r"field\('([\w.]+)'", catalog)) | {
-        f"shore.l{leg}.{what}"
-        for leg in (1, 2)
-        for what in re.findall(r"field\(`shore\.l\$\{n\}\.(\w+)`", catalog)
-    }
-    assert ids == {f.logical_device_id for f in (*HA_FIELDS, *GX_FIELDS)}
-    assert set(re.findall(r"^  \['(\w+)', '", catalog, re.MULTILINE)) == set(Source)
+def test_the_catalog_names_every_reading_and_source(node: str) -> None:
+    script = (
+        f"import {{ FIELDS, SOURCES }} from {json.dumps((FOLDER / 'catalog.mjs').as_uri())};"
+        "console.log(JSON.stringify([[...FIELDS.values()], [...SOURCES.keys()]]))"
+    )
+    done = subprocess.run(  # noqa: S603
+        [node, "--input-type=module", "--eval", script],
+        capture_output=True, text=True, encoding="utf-8", timeout=60, check=True,
+    )  # fmt: skip
+    fields, sources = json.loads(done.stdout)
+    kinds = {f.logical_device_id: f.kind.value for f in HA_FIELDS}
+    kinds |= {f.logical_device_id: "number" for f in GX_FIELDS}
+    assert {field["id"]: field["kind"] for field in fields} == kinds
+    labels = [field["label"] for field in fields]
+    assert len(labels) == len(set(labels)), "a light and an awning must not read the same"
+    assert set(sources) == set(Source)
