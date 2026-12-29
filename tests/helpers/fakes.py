@@ -62,7 +62,9 @@ async def until(condition: Callable[[], Any], what: str = "condition") -> None:
     """Let other tasks and the driver thread run until something is true."""
     async with asyncio.timeout(5):
         while not condition():  # noqa: ASYNC110 - half of what is awaited runs in a thread
-            await asyncio.sleep(0)
+            # A pause, not 0: a condition that takes a lock can keep that thread waiting for
+            # seconds if it is asked without end (measured with 31 nodes on vcan0).
+            await asyncio.sleep(0.001)
     assert condition(), what
 
 
