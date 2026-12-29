@@ -44,6 +44,10 @@ Notable changes to camp-tender. The format follows
 
 ### Changed
 
+- The equipment is what the owner's OneControl app lists: 17 lights, 3 climate
+  zones, fuel and 2 tank heaters are new, with 3 slides and 4 awnings by name.
+  Tanks read empty, 1/3, 2/3 or full, and warn at those steps. Slides and awnings
+  say only whether they move, because nothing reports where they are.
 - The bench CAN board is Waveshare's 2-CH CAN HAT (SKU 17912), not the HAT+:
   SPI0, interrupts 23 and 25, with the can1 overlay line first so can0 is
   `spi0.0`. The udev rule and the can0 service name `spi0.0`, and a static

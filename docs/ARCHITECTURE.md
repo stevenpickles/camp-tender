@@ -316,7 +316,14 @@ anything is wrong, then exceptions, six main figures, and a list of every readin
   - Signing out, or pairing the same browser again, takes its old entry off the list.
   - It is off, and its open path closed, unless `CAMP_TENDER_DEVICES_PATH` is set. So far only the mock coach sets it.
 - **Exceptions.** One dead source is one exception, not one for each of its readings. Warning levels
-  are in `web/limits.mjs`. They are design choices, not facts about this coach.
+  are in `web/limits.mjs`. They are design choices, not facts about this coach. The tanks report only
+  empty, 1/3, 2/3 or full, so the screen shows those words and not a percentage. The owner chose
+  (2026-12-27): waste warns at 2/3 and is critical when full; fresh water warns at 1/3 and is critical
+  when empty. Fuel follows fresh water until the owner says otherwise.
+- **The equipment** is what the owner's OneControl app lists (2026-12-27): 17 lights, 3 climate zones,
+  5 tanks, 2 tank heaters, the water pump, 3 slides, 4 awnings, the leveler and the generator. A light
+  and an awning motor there have the same name, such as "Front Awning". A name therefore never
+  identifies equipment: the gatekeeper checks the device's type and identity as well.
 - **What the coach does not have** is listed by the owner in `CAMP_TENDER_NOT_FITTED`. The gateway then
   has no record for it. Nothing is guessed to be absent: a mistyped name in that list stops startup.
 - **"Not available yet".** A missing tank, shore, solar or GX reading is always an exception while the
@@ -377,13 +384,15 @@ converters.
     link (upstream, v1.0.62), so with the 2 s period they can stay valid for up to about 37 s after it
     dies. One frozen value on a working link is not noticed at all. TODO(M2): time the first and look
     for the second (M2 section 9).
-  - **Some have no read-only source.** In v1.0.62 lights, the water pump, water heater, furnace and air
-    conditioner exist only as writable entities, which M0 disables. Those readings stay unavailable on
+  - **Some have no read-only source.** In v1.0.62 lights, the water pump, tank heaters and climate zones
+    exist only as writable entities, which M0 disables. Those readings stay unavailable on
     the coach until IDS-CAN decoding or a decision about control provides them. **Never enable a
     writable entity to get a reading.** The mock coach provides all of them, so it shows more than the
     coach will.
-  - `position.` readings may say what a slide or awning is doing ("opening") rather than where it is.
-    M2 records the words.
+  - **Nobody can tell from here whether a slide or awning is in or out.** The integration reports the
+    motor: "opening", "closing" or "stopped" (upstream, v1.0.62). The motors have no limit switches.
+    So these are `motion.` readings, and the screen says "movement only". It also has an optional
+    position attribute. TODO(M2): whether this coach fills it in, and whether it is ever right.
   - It is off until `CAMP_TENDER_HA_READINGS_ENABLED` is set, after M2 fills in the entity IDs (M0
     section 9).
 
@@ -402,7 +411,7 @@ only while the primary is not valid.
 | Solar | MPPT | GX |
 | Generator running | Dedicated status input | GX |
 | Tanks | IDS-CAN | BLE |
-| Water pump, water heater, climate on or off | IDS-CAN | BLE |
+| Lights, water pump, tank heaters, climate zones | IDS-CAN | BLE |
 | Slide, awning and leveling status | IDS-CAN | BLE |
 
 OneControl's own battery voltage and generator state are kept apart, as `onecontrol.` fields, because
